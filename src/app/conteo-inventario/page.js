@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import { useEsMovil } from '@/lib/useEsMovil'
+import { coincide, palabras } from '@/lib/buscar'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import {
-  Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
+  Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,6 +39,9 @@ export default function ConteoInventario() {
   // Cuando el código escaneado YA está en la tabla del conteo: en vez de duplicar la fila o sumar sola,
   // se pregunta cuántas unidades más se encontraron.
   const itemsRef = useRef([])
+  const [busquedaFilas, setBusquedaFilas] = useState('') // buscador de la tabla del conteo
+  const [soloRepetidos, setSoloRepetidos] = useState(false)
+  const [filaEditando, setFilaEditando] = useState(null) // la fila donde se está escribiendo no desaparece del filtro
   const procesandoRef = useRef(false)
   useEffect(() => {
     itemsRef.current = items
@@ -125,6 +129,8 @@ export default function ConteoInventario() {
   function abrirModalEscaneo() {
     setCodigoManual('')
     setPestanaEscaneo('camara')
+    setBusquedaFilas('')
+    setSoloRepetidos(false)
     setMostrarFormulario(false)
     setSumaPendiente(null)
     setFormActual(null)
@@ -356,6 +362,8 @@ export default function ConteoInventario() {
 
 
   function agregarFilaVacia() {
+    setBusquedaFilas('')
+    setSoloRepetidos(false)
     procesarFilaManualVacia()
   }
 
@@ -439,6 +447,27 @@ export default function ConteoInventario() {
   }, [items])
 
   const hayDuplicados = codigosDuplicados.size > 0 || nombresDuplicados.size > 0
+
+  // ===== BUSCADOR / FILTRO DE LA TABLA =====
+  // Busca por palabras sueltas (nombre, código, proveedor), sin importar tildes ni el orden.
+  const busquedaDiferida = useDeferredValue(busquedaFilas)
+  const palabrasFilas = palabras(busquedaDiferida)
+  const nombreProveedor = useMemo(() => {
+    const m = {}
+    proveedores.forEach((p) => { m[p.id] = p.nombre })
+    return m
+  }, [proveedores])
+  const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos
+  const itemsVisibles = hayFiltroFilas
+    ? items.filter((i) => {
+        if (i.id === filaEditando) return true
+        if (soloRepetidos) {
+          const rep = (i.codigo_barras && codigosDuplicados.has(i.codigo_barras)) || (i.nombre && nombresDuplicados.has(normalizar(i.nombre)))
+          if (!rep) return false
+        }
+        return coincide(palabrasFilas, i.nombre, i.codigo_barras, nombreProveedor[i.proveedor_id])
+      })
+    : items
 
   // ===== ENVIAR A INVENTARIO =====
   async function enviarAInventario() {
@@ -677,6 +706,43 @@ export default function ConteoInventario() {
         className="hidden"
       />
 
+      {/* BUSCADOR DE LA TABLA */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <Input
+            placeholder="Buscar en este conteo por nombre, código o proveedor..."
+            value={busquedaFilas}
+            onChange={(e) => setBusquedaFilas(e.target.value)}
+            className="pl-9 pr-9 rounded-md bg-white"
+          />
+          {busquedaFilas && (
+            <button
+              type="button"
+              onClick={() => setBusquedaFilas('')}
+              aria-label="Borrar búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        {hayDuplicados && (
+          <button
+            type="button"
+            onClick={() => setSoloRepetidos((v) => !v)}
+            className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
+              soloRepetidos ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+            }`}
+          >
+            Solo repetidos
+          </button>
+        )}
+        <span className="text-xs text-neutral-500">
+          {hayFiltroFilas ? `Mostrando ${itemsVisibles.length} de ${items.length}` : `${items.length} producto(s)`}
+        </span>
+      </div>
+
       <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -692,12 +758,17 @@ export default function ConteoInventario() {
             </tr>
           </thead>
           <tbody>
-            {items.map((i) => {
+            {itemsVisibles.map((i) => {
               const codigoDup = i.codigo_barras && codigosDuplicados.has(i.codigo_barras)
               const nombreDup = i.nombre && nombresDuplicados.has(normalizar(i.nombre))
               const filaConAlerta = codigoDup || nombreDup
               return (
-                <tr key={i.id} className={`border-b border-neutral-100 ${filaConAlerta ? 'bg-tertiary-50/50' : ''}`}>
+                <tr
+                  key={i.id}
+                  onFocusCapture={() => setFilaEditando(i.id)}
+                  onBlurCapture={() => setFilaEditando((f) => (f === i.id ? null : f))}
+                  className={`border-b border-neutral-100 ${filaConAlerta ? 'bg-tertiary-50/50' : ''}`}
+                >
                   <td className="p-1.5">
                     <button
                       type="button"
@@ -777,6 +848,10 @@ export default function ConteoInventario() {
             })}
           </tbody>
         </table>
+
+        {hayFiltroFilas && itemsVisibles.length === 0 && (
+          <p className="text-sm text-neutral-400 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
+        )}
 
         <button
           onClick={agregarFilaVacia}
