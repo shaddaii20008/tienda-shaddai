@@ -9,7 +9,7 @@ import { coincide, palabras } from '@/lib/buscar'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import {
-  Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
+  Check, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,6 +26,18 @@ export default function ConteoInventario() {
   const [conteoActivo, setConteoActivo] = useState(null)
   const [items, setItems] = useState([])
   const [proveedores, setProveedores] = useState([])
+  const [categorias, setCategorias] = useState([])
+  // Ventana para crear una categoría / proveedor nuevo desde la tabla: { tipo: 'categoria'|'proveedor', destino: id de fila | 'masivo' }
+  const [modalNuevo, setModalNuevo] = useState(null)
+  const [nombreNuevo, setNombreNuevo] = useState('')
+  const [guardandoNuevo, setGuardandoNuevo] = useState(false)
+  // Asignar categoría / proveedor a todas las filas que se ven (según búsqueda o filtros)
+  const [masivoCategoria, setMasivoCategoria] = useState('')
+  const [masivoProveedor, setMasivoProveedor] = useState('')
+  const [aplicandoMasivo, setAplicandoMasivo] = useState(false)
+  const [soloSinCategoria, setSoloSinCategoria] = useState(false)
+  const [enviandoFilaId, setEnviandoFilaId] = useState(null) // fila que se está mandando al inventario
+  const [enviadosIds, setEnviadosIds] = useState(() => new Set()) // filas ya enviadas desde su botón (en esta sesión)
   const [cargando, setCargando] = useState(true)
 
   const [modalEscaneo, setModalEscaneo] = useState(false)
@@ -41,6 +53,15 @@ export default function ConteoInventario() {
   const itemsRef = useRef([])
   const [busquedaFilas, setBusquedaFilas] = useState('') // buscador de la tabla del conteo
   const [soloRepetidos, setSoloRepetidos] = useState(false)
+  const [soloSinFoto, setSoloSinFoto] = useState(false)
+
+  // ===== BUSCAR FOTOS / DATOS EN OPEN FOOD FACTS (todo el conteo, sin tocar el inventario) =====
+  const [modalOFF, setModalOFF] = useState(false)
+  const [offSoloSinFoto, setOffSoloSinFoto] = useState(true)
+  const [offActualizarNombre, setOffActualizarNombre] = useState(false)
+  const [offCorriendo, setOffCorriendo] = useState(false)
+  const [offProgreso, setOffProgreso] = useState({ hechos: 0, total: 0, conFoto: 0, sinDato: 0, invalidos: 0, sinRespuesta: 0 })
+  const offDetenerRef = useRef(false)
   const [filaEditando, setFilaEditando] = useState(null) // la fila donde se está escribiendo no desaparece del filtro
   const procesandoRef = useRef(false)
   useEffect(() => {
@@ -66,6 +87,11 @@ export default function ConteoInventario() {
     setCargando(false)
   }
 
+  async function cargarCategorias() {
+    const { data } = await supabase.from('categorias').select('id, nombre').is('eliminado_en', null).order('nombre')
+    setCategorias(data || [])
+  }
+
   async function cargarProveedores() {
     const { data } = await supabase.from('proveedores').select('id, nombre').order('nombre')
     setProveedores(data || [])
@@ -74,6 +100,7 @@ export default function ConteoInventario() {
   useEffect(() => {
     cargarConteos()
     cargarProveedores()
+    cargarCategorias()
   }, [])
 
   async function cargarItems(conteoId) {
@@ -131,6 +158,8 @@ export default function ConteoInventario() {
     setPestanaEscaneo('camara')
     setBusquedaFilas('')
     setSoloRepetidos(false)
+    setSoloSinFoto(false)
+    setSoloSinCategoria(false)
     setMostrarFormulario(false)
     setSumaPendiente(null)
     setFormActual(null)
@@ -194,11 +223,11 @@ export default function ConteoInventario() {
     // (esto también detiene la cámara, porque deja de estar "activa" mientras se ve el formulario)
     const { data: productoLocal } = await supabase
       .from('productos')
-      .select('id, nombre, precio_compra, precio_venta, imagen_url')
+      .select('id, nombre, precio_compra, precio_venta, imagen_url, categoria_id')
       .eq('codigo_barras', limpio)
       .maybeSingle()
 
-    let nombre = '', imagen_url = null, precio_compra = '', precio_venta = '', producto_id = null, proveedor_id = ''
+    let nombre = '', imagen_url = null, precio_compra = '', precio_venta = '', producto_id = null, proveedor_id = '', categoria_id = ''
 
     if (productoLocal) {
       nombre = productoLocal.nombre
@@ -206,6 +235,7 @@ export default function ConteoInventario() {
       precio_compra = productoLocal.precio_compra ?? ''
       precio_venta = productoLocal.precio_venta ?? ''
       producto_id = productoLocal.id
+      categoria_id = productoLocal.categoria_id || ''
 
       const { data: pp } = await supabase
         .from('producto_proveedores').select('proveedor_id').eq('producto_id', productoLocal.id).limit(1).maybeSingle()
@@ -219,7 +249,7 @@ export default function ConteoInventario() {
     }
 
     setFormActual({
-      codigo_barras: limpio, nombre, imagen_url, precio_compra, precio_venta, producto_id, proveedor_id, cantidad: cantidadPorEscaneo,
+      codigo_barras: limpio, nombre, imagen_url, precio_compra, precio_venta, producto_id, proveedor_id, categoria_id, cantidad: cantidadPorEscaneo,
     })
     setMostrarFormulario(true)
     liberarProcesando()
@@ -307,6 +337,7 @@ export default function ConteoInventario() {
         precio_venta: formActual.precio_venta === '' ? null : parseFloat(formActual.precio_venta),
         producto_id: formActual.producto_id,
         proveedor_id: formActual.proveedor_id || null,
+        categoria_id: formActual.categoria_id || null,
         cantidad: formActual.cantidad,
       })
       .select()
@@ -324,6 +355,80 @@ export default function ConteoInventario() {
       // regresa listo para escanear el siguiente producto
     }
     setGuardandoFormulario(false)
+  }
+
+  // Crea (o reutiliza, si ya existe con ese nombre) una categoría o proveedor y lo asigna al destino:
+  // una fila de la tabla, el formulario de escaneo o la asignación masiva.
+  async function crearNuevoDesdeTabla() {
+    if (!modalNuevo) return
+    const nombre = nombreNuevo.trim()
+    if (!nombre) {
+      toast.error('Escribe un nombre')
+      return
+    }
+    setGuardandoNuevo(true)
+    const esCategoria = modalNuevo.tipo === 'categoria'
+    const lista = esCategoria ? categorias : proveedores
+    let registro = lista.find((x) => normalizar(x.nombre) === normalizar(nombre)) // no duplicar si ya existe
+
+    if (!registro) {
+      const { data, error } = await supabase
+        .from(esCategoria ? 'categorias' : 'proveedores')
+        .insert({ nombre })
+        .select('id, nombre')
+        .single()
+      if (error) {
+        toast.error(`No se pudo crear ${esCategoria ? 'la categoría' : 'el proveedor'}`, { description: error.message })
+        setGuardandoNuevo(false)
+        return
+      }
+      registro = data
+      const ordenar = (arr) => [...arr, data].sort((a, b) => a.nombre.localeCompare(b.nombre))
+      if (esCategoria) setCategorias(ordenar)
+      else setProveedores(ordenar)
+      toast.success(esCategoria ? 'Categoría creada' : 'Proveedor creado', { description: data.nombre })
+    }
+
+    const campo = esCategoria ? 'categoria_id' : 'proveedor_id'
+    const destino = modalNuevo.destino
+    if (destino === 'form') {
+      actualizarCampoForm(campo, registro.id)
+    } else if (destino === 'masivo') {
+      if (esCategoria) setMasivoCategoria(registro.id)
+      else setMasivoProveedor(registro.id)
+    } else {
+      actualizarCampoLocal(destino, campo, registro.id)
+      await guardarCampo(destino, campo, registro.id)
+    }
+    setModalNuevo(null)
+    setNombreNuevo('')
+    setGuardandoNuevo(false)
+  }
+
+  // Pone la categoría y/o el proveedor elegidos a TODAS las filas que se ven ahora mismo.
+  async function aplicarMasivo() {
+    const cambios = {}
+    if (masivoCategoria) cambios.categoria_id = masivoCategoria
+    if (masivoProveedor) cambios.proveedor_id = masivoProveedor
+    if (Object.keys(cambios).length === 0 || itemsVisibles.length === 0) return
+    const ids = itemsVisibles.map((i) => i.id)
+    setAplicandoMasivo(true)
+    let fallos = 0
+    for (let n = 0; n < ids.length; n += 200) {
+      const lote = ids.slice(n, n + 200)
+      const { data, error } = await supabase.from('conteo_inventario_items').update(cambios).in('id', lote).select('id')
+      if (error || !data || data.length !== lote.length) fallos += lote.length - (data?.length || 0)
+    }
+    setAplicandoMasivo(false)
+    if (fallos > 0) {
+      toast.error(`${fallos} fila(s) no se pudieron actualizar`, { description: 'Revisa tus permisos o que hayas corrido el SQL de categorías.' })
+      return
+    }
+    const idSet = new Set(ids)
+    setItems((prev) => prev.map((i) => (idSet.has(i.id) ? { ...i, ...cambios } : i)))
+    toast.success(`Listo: se actualizaron ${ids.length} fila(s)`)
+    setMasivoCategoria('')
+    setMasivoProveedor('')
   }
 
   async function crearProveedorRapido() {
@@ -364,6 +469,8 @@ export default function ConteoInventario() {
   function agregarFilaVacia() {
     setBusquedaFilas('')
     setSoloRepetidos(false)
+    setSoloSinFoto(false)
+    setSoloSinCategoria(false)
     procesarFilaManualVacia()
   }
 
@@ -449,27 +556,223 @@ export default function ConteoInventario() {
   const hayDuplicados = codigosDuplicados.size > 0 || nombresDuplicados.size > 0
 
   // ===== BUSCADOR / FILTRO DE LA TABLA =====
-  // Busca por palabras sueltas (nombre, código, proveedor), sin importar tildes ni el orden.
+  // Busca por palabras sueltas (nombre, código, categoría, proveedor), sin importar tildes ni el orden.
   const busquedaDiferida = useDeferredValue(busquedaFilas)
   const palabrasFilas = palabras(busquedaDiferida)
+  const nombreCategoria = useMemo(() => {
+    const m = {}
+    categorias.forEach((c) => { m[c.id] = c.nombre })
+    return m
+  }, [categorias])
   const nombreProveedor = useMemo(() => {
     const m = {}
     proveedores.forEach((p) => { m[p.id] = p.nombre })
     return m
   }, [proveedores])
-  const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos
+  const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos || soloSinFoto || soloSinCategoria
   const itemsVisibles = hayFiltroFilas
     ? items.filter((i) => {
         if (i.id === filaEditando) return true
+        if (soloSinFoto && i.imagen_url) return false
+        if (soloSinCategoria && i.categoria_id) return false
         if (soloRepetidos) {
           const rep = (i.codigo_barras && codigosDuplicados.has(i.codigo_barras)) || (i.nombre && nombresDuplicados.has(normalizar(i.nombre)))
           if (!rep) return false
         }
-        return coincide(palabrasFilas, i.nombre, i.codigo_barras, nombreProveedor[i.proveedor_id])
+        return coincide(palabrasFilas, i.nombre, i.codigo_barras, nombreCategoria[i.categoria_id], nombreProveedor[i.proveedor_id])
       })
     : items
 
+  // ===== BUSCAR EN OPEN FOOD FACTS =====
+  // Recorre las filas del conteo (una por una, con pausa para no saturar a Open Food Facts), busca cada código
+  // y guarda la foto (y el nombre, si se pidió) en la fila. NO envía nada al inventario.
+  function codigoValidoOFF(c) {
+    return /^\d{6,14}$/.test((c || '').trim())
+  }
+
+  async function consultarOFFConAlternativas(codigo) {
+    const c = codigo.trim()
+    const intentos = [c]
+    if (c.length === 12) intentos.push('0' + c)
+    if (c.length === 13 && c.startsWith('0')) intentos.push(c.slice(1))
+    let huboError = false
+    for (const intento of intentos) {
+      let r = await buscarProductoOFF(intento)
+      if (r.error) {
+        await new Promise((res) => setTimeout(res, 1500))
+        r = await buscarProductoOFF(intento) // un reintento si falló la red
+      }
+      if (r.error) huboError = true
+      else if (r.encontrado) return { r, huboError: false }
+    }
+    return { r: null, huboError }
+  }
+
+  async function correrBusquedaOFF() {
+    if (offCorriendo) return
+    const candidatas = items.filter((i) => !offSoloSinFoto || !i.imagen_url)
+    const validas = candidatas.filter((i) => codigoValidoOFF(i.codigo_barras))
+    const invalidos = candidatas.length - validas.length
+    if (validas.length === 0) {
+      toast.info('No hay filas por buscar', { description: invalidos ? `${invalidos} fila(s) no tienen un código de barras válido.` : 'Todas ya tienen foto.' })
+      return
+    }
+    offDetenerRef.current = false
+    setOffCorriendo(true)
+    let conFoto = 0, sinDato = 0, sinRespuesta = 0
+    setOffProgreso({ hechos: 0, total: validas.length, conFoto: 0, sinDato: 0, invalidos, sinRespuesta: 0 })
+
+    for (let n = 0; n < validas.length; n++) {
+      if (offDetenerRef.current) break
+      const fila = validas[n]
+      const { r, huboError } = await consultarOFFConAlternativas(fila.codigo_barras)
+      if (r) {
+        const cambios = {}
+        if (r.imagen) cambios.imagen_url = r.imagen
+        if (offActualizarNombre && r.nombre) cambios.nombre = r.nombre
+        if (Object.keys(cambios).length > 0) {
+          const { error } = await supabase.from('conteo_inventario_items').update(cambios).eq('id', fila.id)
+          if (error) {
+            toast.error('No se pudo guardar una fila', { description: error.message })
+            sinRespuesta++
+          } else {
+            setItems((prev) => prev.map((i) => (i.id === fila.id ? { ...i, ...cambios } : i)))
+            if (cambios.imagen_url) conFoto++
+            else sinDato++
+          }
+        } else {
+          sinDato++
+        }
+      } else if (huboError) {
+        sinRespuesta++
+      } else {
+        sinDato++
+      }
+      setOffProgreso({ hechos: n + 1, total: validas.length, conFoto, sinDato, invalidos, sinRespuesta })
+      await new Promise((res) => setTimeout(res, 450)) // ~2 consultas por segundo
+    }
+
+    setOffCorriendo(false)
+    toast.success(offDetenerRef.current ? 'Búsqueda detenida' : 'Búsqueda terminada', {
+      description: `${conFoto} foto(s) encontradas · ${sinDato} sin datos en Open Food Facts`,
+    })
+  }
+
+  function cerrarModalOFF(abierto) {
+    if (!abierto) offDetenerRef.current = true // cerrar la ventana detiene la búsqueda
+    setModalOFF(abierto)
+  }
+
   // ===== ENVIAR A INVENTARIO =====
+  // Envía UNA fila del conteo al inventario real (la usan «Enviar a inventario» y el botón de cada fila).
+  // Devuelve { estado: 'actualizado' | 'creado' | 'omitido' | 'error', mensaje, productoId, reactivado }.
+  async function enviarUnItem(item) {
+    const etiqueta = item.nombre || item.codigo_barras || 'Fila sin datos'
+    let productoId = item.producto_id
+    let estabaEnPapelera = false
+
+    // Si en el conteo es "nuevo" pero su código ya existe en el inventario (o en la papelera),
+    // se usa ese producto en vez de crear un duplicado.
+    if (!productoId && item.codigo_barras) {
+      const { data: yaExiste } = await supabase
+        .from('productos').select('id, activo').eq('codigo_barras', item.codigo_barras).limit(1).maybeSingle()
+      if (yaExiste) {
+        productoId = yaExiste.id
+        estabaEnPapelera = yaExiste.activo === false
+      }
+    }
+
+    if (productoId) {
+      const { data: filas, error } = await supabase.from('productos').update({
+        stock: item.cantidad,
+        ...(item.precio_compra ? { precio_compra: item.precio_compra } : {}),
+        ...(item.precio_venta ? { precio_venta: item.precio_venta } : {}),
+        ...(item.categoria_id ? { categoria_id: item.categoria_id } : {}),
+        ...(estabaEnPapelera ? { activo: true } : {}),
+        actualizado_en: new Date().toISOString(),
+      }).eq('id', productoId).select('id')
+
+      if (error) return { estado: 'error', mensaje: `${etiqueta}: ${error.message}` }
+      if (!filas || filas.length === 0) {
+        // Cuando faltan permisos, la base de datos no da error: simplemente no actualiza nada.
+        return { estado: 'error', mensaje: `${etiqueta}: no se pudo actualizar (revisa tus permisos de Inventario o Conteo)` }
+      }
+      // La foto del conteo se pasa al producto solo si el producto todavía no tiene una
+      if (item.imagen_url) {
+        await supabase.from('productos').update({ imagen_url: item.imagen_url }).eq('id', productoId).is('imagen_url', null)
+      }
+      // El proveedor elegido en el conteo se vincula si aún no lo está
+      if (item.proveedor_id) {
+        const { data: yaVinculado } = await supabase
+          .from('producto_proveedores').select('proveedor_id').eq('producto_id', productoId).eq('proveedor_id', item.proveedor_id).limit(1).maybeSingle()
+        if (!yaVinculado) {
+          await supabase.from('producto_proveedores').insert({ producto_id: productoId, proveedor_id: item.proveedor_id })
+        }
+      }
+      return { estado: 'actualizado', productoId, reactivado: estabaEnPapelera }
+    }
+
+    if (!item.nombre) return { estado: 'omitido' }
+
+    const { data: nuevoProd, error: errorNuevo } = await supabase
+      .from('productos')
+      .insert({
+        nombre: item.nombre,
+        codigo_barras: item.codigo_barras || null,
+        imagen_url: item.imagen_url || null,
+        precio_compra: item.precio_compra || 0,
+        precio_venta: item.precio_venta || 0,
+        stock: item.cantidad,
+        stock_minimo: 5,
+        ...(item.categoria_id ? { categoria_id: item.categoria_id } : {}),
+      })
+      .select()
+      .single()
+
+    if (errorNuevo || !nuevoProd) {
+      return { estado: 'error', mensaje: `${etiqueta}: ${errorNuevo?.message || 'no se pudo crear el producto'}` }
+    }
+
+    // Guarda el vínculo para que, si hay que reintentar el envío, este producto no se vuelva a crear
+    await supabase.from('conteo_inventario_items').update({ producto_id: nuevoProd.id }).eq('id', item.id)
+
+    if (item.proveedor_id) {
+      await supabase.from('producto_proveedores').insert({ producto_id: nuevoProd.id, proveedor_id: item.proveedor_id })
+    }
+    return { estado: 'creado', productoId: nuevoProd.id }
+  }
+
+  // Botón al final de cada fila: manda SOLO ese producto al inventario (el conteo sigue abierto).
+  async function enviarFila(id) {
+    const item = items.find((i) => i.id === id)
+    if (!item || enviandoFilaId) return
+    const nombre = item.nombre || item.codigo_barras || 'esta fila'
+    if (!item.nombre && !item.producto_id && !item.codigo_barras) {
+      toast.error('A esta fila le falta el nombre')
+      return
+    }
+    if (Number(item.cantidad || 0) === 0 &&
+        !window.confirm(`«${nombre}» tiene cantidad 0. Si ya existe en el inventario, su stock quedará en 0. ¿Enviar de todos modos?`)) {
+      return
+    }
+    setEnviandoFilaId(id)
+    const r = await enviarUnItem(item)
+    setEnviandoFilaId(null)
+    if (r.estado === 'error') {
+      toast.error('No se pudo enviar', { description: r.mensaje, duration: 10000 })
+      return
+    }
+    if (r.estado === 'omitido') {
+      toast.error('A esta fila le falta el nombre')
+      return
+    }
+    setEnviadosIds((prev) => new Set(prev).add(id))
+    if (r.estado === 'creado') setItems((prev) => prev.map((i) => (i.id === id ? { ...i, producto_id: r.productoId } : i)))
+    toast.success(r.estado === 'creado' ? 'Producto nuevo creado en el inventario' : 'Inventario actualizado', {
+      description: `${nombre} · stock ${item.cantidad}${r.reactivado ? ' · lo saqué de la papelera' : ''}`,
+    })
+  }
+
   async function enviarAInventario() {
     if (items.length === 0) {
       toast.error('No hay productos en este conteo')
@@ -489,74 +792,11 @@ export default function ConteoInventario() {
     const vinculos = {} // id de fila del conteo -> id del producto recién creado
 
     for (const item of items) {
-      const etiqueta = item.nombre || item.codigo_barras || 'Fila sin datos'
-      let productoId = item.producto_id
-      let estabaEnPapelera = false
-
-      // Si en el conteo es "nuevo" pero su código ya existe en el inventario (o en la papelera),
-      // se usa ese producto en vez de crear un duplicado.
-      if (!productoId && item.codigo_barras) {
-        const { data: yaExiste } = await supabase
-          .from('productos').select('id, activo').eq('codigo_barras', item.codigo_barras).limit(1).maybeSingle()
-        if (yaExiste) {
-          productoId = yaExiste.id
-          estabaEnPapelera = yaExiste.activo === false
-        }
-      }
-
-      if (productoId) {
-        const { data: filas, error } = await supabase.from('productos').update({
-          stock: item.cantidad,
-          ...(item.precio_compra ? { precio_compra: item.precio_compra } : {}),
-          ...(item.precio_venta ? { precio_venta: item.precio_venta } : {}),
-          ...(estabaEnPapelera ? { activo: true } : {}),
-          actualizado_en: new Date().toISOString(),
-        }).eq('id', productoId).select('id')
-
-        if (error) {
-          errores.push(`${etiqueta}: ${error.message}`)
-        } else if (!filas || filas.length === 0) {
-          // Cuando faltan permisos, la base de datos no da error: simplemente no actualiza nada.
-          errores.push(`${etiqueta}: no se pudo actualizar (revisa tus permisos de Inventario o Conteo)`)
-        } else {
-          actualizados++
-          if (estabaEnPapelera) reactivados++
-        }
-        continue
-      }
-
-      if (!item.nombre) {
-        omitidos++
-        continue
-      }
-
-      const { data: nuevoProd, error: errorNuevo } = await supabase
-        .from('productos')
-        .insert({
-          nombre: item.nombre,
-          codigo_barras: item.codigo_barras || null,
-          imagen_url: item.imagen_url || null,
-          precio_compra: item.precio_compra || 0,
-          precio_venta: item.precio_venta || 0,
-          stock: item.cantidad,
-          stock_minimo: 5,
-        })
-        .select()
-        .single()
-
-      if (errorNuevo || !nuevoProd) {
-        errores.push(`${etiqueta}: ${errorNuevo?.message || 'no se pudo crear el producto'}`)
-        continue
-      }
-
-      creados++
-      vinculos[item.id] = nuevoProd.id
-      // Guarda el vínculo para que, si hay que reintentar el envío, este producto no se vuelva a crear
-      await supabase.from('conteo_inventario_items').update({ producto_id: nuevoProd.id }).eq('id', item.id)
-
-      if (item.proveedor_id) {
-        await supabase.from('producto_proveedores').insert({ producto_id: nuevoProd.id, proveedor_id: item.proveedor_id })
-      }
+      const r = await enviarUnItem(item)
+      if (r.estado === 'actualizado') { actualizados++; if (r.reactivado) reactivados++ }
+      else if (r.estado === 'creado') { creados++; vinculos[item.id] = r.productoId }
+      else if (r.estado === 'omitido') omitidos++
+      else errores.push(r.mensaje)
     }
 
     if (Object.keys(vinculos).length > 0) {
@@ -602,6 +842,7 @@ export default function ConteoInventario() {
     const filas = items.map((i) => ({
       'Código de barras': i.codigo_barras || '',
       'Nombre': i.nombre || '',
+      'Categoría': categorias.find((c) => c.id === i.categoria_id)?.nombre || '',
       'Proveedor': proveedores.find((p) => p.id === i.proveedor_id)?.nombre || '',
       'Precio de compra': i.precio_compra || '',
       'Precio de venta': i.precio_venta || '',
@@ -681,6 +922,9 @@ export default function ConteoInventario() {
           <Button onClick={abrirModalEscaneo} className="bg-neutral-900 hover:bg-neutral-800">
             <Plus size={16} className="mr-1" /> Escanear producto
           </Button>
+          <Button onClick={() => setModalOFF(true)} variant="outline" className="border-neutral-200" title="Buscar fotos y nombres de todo el conteo en Open Food Facts">
+            <Globe size={16} className="mr-1.5" /> Open Food Facts
+          </Button>
           <Button onClick={descargarExcel} variant="outline" className="border-neutral-200">
             <Download size={16} className="mr-1.5" /> Descargar Excel
           </Button>
@@ -711,7 +955,7 @@ export default function ConteoInventario() {
         <div className="relative flex-1 min-w-[220px]">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
           <Input
-            placeholder="Buscar en este conteo por nombre, código o proveedor..."
+            placeholder="Buscar en este conteo por nombre, código, categoría o proveedor..."
             value={busquedaFilas}
             onChange={(e) => setBusquedaFilas(e.target.value)}
             className="pl-9 pr-9 rounded-md bg-white"
@@ -727,6 +971,24 @@ export default function ConteoInventario() {
             </button>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => setSoloSinCategoria((v) => !v)}
+          className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
+            soloSinCategoria ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+          }`}
+        >
+          Sin categoría
+        </button>
+        <button
+          type="button"
+          onClick={() => setSoloSinFoto((v) => !v)}
+          className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
+            soloSinFoto ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+          }`}
+        >
+          Sin foto
+        </button>
         {hayDuplicados && (
           <button
             type="button"
@@ -743,6 +1005,44 @@ export default function ConteoInventario() {
         </span>
       </div>
 
+      {hayFiltroFilas && itemsVisibles.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3 rounded-md border border-primary-400 bg-primary-50 px-3 py-2">
+          <span className="text-sm font-semibold text-neutral-800">A las {itemsVisibles.length} filas que ves, poner:</span>
+          <select
+            value={masivoCategoria}
+            onChange={(e) => {
+              if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'masivo' }) }
+              else setMasivoCategoria(e.target.value)
+            }}
+            className="h-9 border border-neutral-300 rounded-md px-2 text-sm bg-white"
+          >
+            <option value="">Categoría…</option>
+            {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            <option value="__nuevo__">+ Crear nueva categoría</option>
+          </select>
+          <select
+            value={masivoProveedor}
+            onChange={(e) => {
+              if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: 'masivo' }) }
+              else setMasivoProveedor(e.target.value)
+            }}
+            className="h-9 border border-neutral-300 rounded-md px-2 text-sm bg-white"
+          >
+            <option value="">Proveedor…</option>
+            {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            <option value="__nuevo__">+ Crear nuevo proveedor</option>
+          </select>
+          <Button
+            type="button"
+            onClick={aplicarMasivo}
+            disabled={aplicandoMasivo || (!masivoCategoria && !masivoProveedor)}
+            className="h-9 bg-neutral-900 hover:bg-neutral-800"
+          >
+            {aplicandoMasivo ? 'Aplicando...' : `Aplicar a ${itemsVisibles.length}`}
+          </Button>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -750,11 +1050,12 @@ export default function ConteoInventario() {
               <th className="p-2 w-12">Img</th>
               <th className="p-2 min-w-[130px]">Código</th>
               <th className="p-2 min-w-[180px]">Nombre</th>
+              <th className="p-2 min-w-[150px]">Categoría</th>
               <th className="p-2 min-w-[140px]">Proveedor</th>
               <th className="p-2 min-w-[100px]">Compra</th>
               <th className="p-2 min-w-[100px]">Venta</th>
               <th className="p-2 min-w-[90px]">Cantidad</th>
-              <th className="p-2 w-10"></th>
+              <th className="p-2 min-w-[120px]"></th>
             </tr>
           </thead>
           <tbody>
@@ -803,12 +1104,32 @@ export default function ConteoInventario() {
                   </td>
                   <td className="p-1.5">
                     <select
+                      value={i.categoria_id || ''}
+                      onChange={(e) => {
+                        if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: i.id }); return }
+                        actualizarCampoLocal(i.id, 'categoria_id', e.target.value || null)
+                        guardarCampo(i.id, 'categoria_id', e.target.value || null)
+                      }}
+                      className={`w-full text-xs border rounded px-1.5 py-1.5 ${i.categoria_id ? 'border-neutral-200' : 'border-dashed border-neutral-300 text-neutral-400'}`}
+                    >
+                      <option value="">— Sin categoría —</option>
+                      {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                      <option value="__nuevo__">+ Crear nueva…</option>
+                    </select>
+                  </td>
+                  <td className="p-1.5">
+                    <select
                       value={i.proveedor_id || ''}
-                      onChange={(e) => { actualizarCampoLocal(i.id, 'proveedor_id', e.target.value || null); guardarCampo(i.id, 'proveedor_id', e.target.value || null) }}
+                      onChange={(e) => {
+                        if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: i.id }); return }
+                        actualizarCampoLocal(i.id, 'proveedor_id', e.target.value || null)
+                        guardarCampo(i.id, 'proveedor_id', e.target.value || null)
+                      }}
                       className="w-full text-xs border border-neutral-200 rounded px-1.5 py-1.5"
                     >
                       <option value="">—</option>
                       {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                      <option value="__nuevo__">+ Crear nuevo…</option>
                     </select>
                   </td>
                   <td className="p-1.5">
@@ -838,8 +1159,22 @@ export default function ConteoInventario() {
                       className="w-full text-xs border border-neutral-200 rounded px-2 py-1.5 font-semibold"
                     />
                   </td>
-                  <td className="p-1.5 text-center">
-                    <button onClick={() => eliminarFila(i.id)} className="text-neutral-300 hover:text-tertiary-500">
+                  <td className="p-1.5 text-center whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => enviarFila(i.id)}
+                      disabled={enviandoFilaId === i.id}
+                      title={enviadosIds.has(i.id) ? 'Ya enviado. Presiona para volver a enviar' : 'Enviar solo este producto al inventario'}
+                      className={`inline-flex items-center gap-1 h-7 px-2 rounded-md border text-xs font-semibold transition-colors ${
+                        enviadosIds.has(i.id)
+                          ? 'bg-primary-100 border-primary-400 text-primary-800'
+                          : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {enviandoFilaId === i.id ? <Loader2 size={12} className="animate-spin" /> : enviadosIds.has(i.id) ? <Check size={12} strokeWidth={3} /> : <Send size={12} />}
+                      {enviadosIds.has(i.id) ? 'Enviado' : 'Enviar'}
+                    </button>
+                    <button onClick={() => eliminarFila(i.id)} className="ml-2 align-middle text-neutral-300 hover:text-tertiary-500">
                       <Trash2 size={14} />
                     </button>
                   </td>
@@ -860,6 +1195,95 @@ export default function ConteoInventario() {
           + Agregar fila en blanco
         </button>
       </div>
+
+      {/* CREAR CATEGORÍA / PROVEEDOR NUEVO */}
+      <Dialog open={!!modalNuevo} onOpenChange={(a) => { if (!a) { setModalNuevo(null); setNombreNuevo('') } }}>
+        <DialogContent className="rounded-2xl sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{modalNuevo?.tipo === 'categoria' ? 'Nueva categoría' : 'Nuevo proveedor'}</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Input
+              autoFocus
+              placeholder={modalNuevo?.tipo === 'categoria' ? 'Nombre de la categoría' : 'Nombre del proveedor'}
+              value={nombreNuevo}
+              onChange={(e) => setNombreNuevo(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), crearNuevoDesdeTabla())}
+            />
+            <p className="text-xs text-neutral-500">Si ya existe una con ese nombre, se usa esa y no se duplica.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant="outline" onClick={() => { setModalNuevo(null); setNombreNuevo('') }} className="border-neutral-200">
+                Cancelar
+              </Button>
+              <Button type="button" onClick={crearNuevoDesdeTabla} disabled={guardandoNuevo} className="bg-neutral-900 hover:bg-neutral-800">
+                {guardandoNuevo ? 'Guardando...' : 'Crear'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL OPEN FOOD FACTS (todo el conteo) */}
+      <Dialog open={modalOFF} onOpenChange={cerrarModalOFF}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Buscar en Open Food Facts</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3 text-sm">
+            <p className="text-neutral-600">
+              Busca cada código de barras de este conteo en Open Food Facts y guarda la foto en la fila.
+              <span className="font-semibold"> No toca tu inventario</span>: todo queda aquí para que lo revises antes de enviarlo.
+              Va una fila por vez (unas 2 por segundo), y tienes que dejar esta ventana abierta mientras trabaja.
+            </p>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={offSoloSinFoto} onChange={(e) => setOffSoloSinFoto(e.target.checked)} disabled={offCorriendo} />
+              Solo las filas que todavía no tienen foto
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={offActualizarNombre} onChange={(e) => setOffActualizarNombre(e.target.checked)} disabled={offCorriendo} />
+              También reemplazar el nombre por el de Open Food Facts
+            </label>
+
+            {offProgreso.total > 0 && (
+              <div className="rounded-md bg-neutral-50 border border-neutral-200 p-3">
+                <div className="flex justify-between text-xs text-neutral-500 mb-1.5">
+                  <span>{offProgreso.hechos} de {offProgreso.total}</span>
+                  <span>{Math.round((offProgreso.hechos / offProgreso.total) * 100)}%</span>
+                </div>
+                <div className="h-2 rounded bg-neutral-200 overflow-hidden">
+                  <div className="h-full bg-primary-400 transition-all" style={{ width: `${(offProgreso.hechos / offProgreso.total) * 100}%` }} />
+                </div>
+                <ul className="mt-2.5 text-xs text-neutral-600 grid gap-0.5">
+                  <li>📷 {offProgreso.conFoto} con foto encontrada</li>
+                  <li>🔎 {offProgreso.sinDato} sin datos en Open Food Facts</li>
+                  {offProgreso.sinRespuesta > 0 && <li>⚠️ {offProgreso.sinRespuesta} sin respuesta (internet o servidor): vuelve a correrlo</li>}
+                  {offProgreso.invalidos > 0 && <li>🚫 {offProgreso.invalidos} sin código de barras válido (se saltaron)</li>}
+                </ul>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              {offCorriendo ? (
+                <Button type="button" variant="outline" onClick={() => { offDetenerRef.current = true }} className="col-span-2 border-neutral-200">
+                  Detener
+                </Button>
+              ) : (
+                <>
+                  <Button type="button" variant="outline" onClick={() => cerrarModalOFF(false)} className="border-neutral-200">
+                    Cerrar
+                  </Button>
+                  <Button type="button" onClick={correrBusquedaOFF} className="bg-neutral-900 hover:bg-neutral-800">
+                    {offProgreso.hechos > 0 ? 'Volver a buscar' : 'Empezar'}
+                  </Button>
+                </>
+              )}
+            </div>
+            <p className="text-xs text-neutral-400">
+              Al terminar, usa el botón «Sin foto» de arriba de la tabla para ver los que Open Food Facts no tiene.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* MODAL ESCANEO */}
       <Dialog open={modalEscaneo} onOpenChange={setModalEscaneo}>
@@ -1031,6 +1455,22 @@ export default function ConteoInventario() {
                   autoFocus
                   required
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-500 mb-1">Categoría</label>
+                <select
+                  value={formActual.categoria_id || ''}
+                  onChange={(e) => {
+                    if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'form' }) }
+                    else actualizarCampoForm('categoria_id', e.target.value)
+                  }}
+                  className="w-full border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                >
+                  <option value="">— Sin categoría —</option>
+                  {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  <option value="__nuevo__">+ Crear nueva categoría</option>
+                </select>
               </div>
 
               <div>
