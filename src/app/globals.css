@@ -1,0 +1,186 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.875rem;
+
+  --background: #F7F8FA;
+  --foreground: #14181E;
+  --card: #FFFFFF;
+  --card-foreground: #14181E;
+  --popover: #FFFFFF;
+  --popover-foreground: #14181E;
+
+  --primary: #A8E63D;
+  --primary-foreground: #202020;
+  --secondary: #CCF0F5;
+  --secondary-foreground: #14181E;
+  --muted: #EEF0F3;
+  --muted-foreground: #647488;
+  --accent: #F3FAE3;
+  --accent-foreground: #33500F;
+  --destructive: #D9553D;
+  --destructive-foreground: #FFFFFF;
+
+  --border: #DDE1E6;
+  --input: #DDE1E6;
+  --ring: #A8E63D;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 10px);
+  --radius-md: calc(var(--radius) - 6px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 6px);
+  --radius-2xl: calc(var(--radius) + 12px);
+}
+
+/* ===== Escala completa de la paleta (sin cambios de color) ===== */
+@theme {
+  --font-sans: 'Inter Tight', sans-serif;
+  --font-display: 'Space Grotesk', sans-serif;
+
+  --color-primary-50: #F3FAE3;
+  --color-primary-100: #E5F5C4;
+  --color-primary-200: #D0ED97;
+  --color-primary-300: #BAE566;
+  --color-primary-400: #A8E63D;
+  --color-primary-500: #96D62A;
+  --color-primary-600: #7AB821;
+  --color-primary-700: #5E8F1A;
+  --color-primary-800: #476B14;
+  --color-primary-900: #33500F;
+
+  --color-secondary-50: #F5FCFD;
+  --color-secondary-100: #E4F8FA;
+  --color-secondary-200: #CCF0F5;
+  --color-secondary-300: #A8E4EC;
+  --color-secondary-400: #7DD3DF;
+
+  --color-tertiary-50: #FDF0EE;
+  --color-tertiary-100: #FAD9D3;
+  --color-tertiary-200: #F3B3A8;
+  --color-tertiary-300: #EC8C7C;
+  --color-tertiary-400: #E5735D;
+  --color-tertiary-500: #D9553D;
+  --color-tertiary-600: #B84431;
+
+  --color-neutral-50: #FAFAFA;
+  --color-neutral-100: #F0F0F0;
+  --color-neutral-200: #D4D4D4;
+  --color-neutral-300: #B8B8B8;
+  --color-neutral-400: #9C9C9C;
+  --color-neutral-500: #6B6B6B;
+  --color-neutral-600: #525252;
+  --color-neutral-700: #3D3D3D;
+  --color-neutral-800: #2B2B2B;
+  --color-neutral-900: #202020;
+
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 1px 3px 0 rgb(0 0 0 / 0.06);
+}
+
+@layer base {
+  html {
+    font-size: 18px; /* base más grande — escala todo el texto de la app de forma proporcional */
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* Fondo con leve textura de degradado, sutil, para que el glass tenga algo detrás */
+    background-color: #FAFAFA;
+  }
+}
+
+/* ===== UTILIDADES ESTILO iOS ===== */
+@layer utilities {
+  .glass {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+  }
+
+  .glass-strong {
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(30px) saturate(180%);
+    -webkit-backdrop-filter: blur(30px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+  }
+
+  .gradient-primary {
+    background: linear-gradient(135deg, #BAE566 0%, #A8E63D 55%, #96D62A 100%);
+    color: #202020;
+  }
+
+  .gradient-primary-soft {
+    background: linear-gradient(135deg, #F3FAE3 0%, #E5F5C4 100%);
+  }
+
+  .shadow-ios {
+    box-shadow: 0 8px 30px rgba(20, 24, 30, 0.08), 0 2px 8px rgba(20, 24, 30, 0.04);
+  }
+
+  .shadow-ios-lg {
+    box-shadow: 0 24px 70px rgba(20, 24, 30, 0.16), 0 6px 20px rgba(20, 24, 30, 0.08);
+  }
+
+  .press-scale {
+    transition: transform 0.15s ease;
+  }
+  .press-scale:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ===== Impresión de recibos y etiquetas ===== */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #recibo-imprimir, #recibo-imprimir *,
+  #etiquetas-imprimir, #etiquetas-imprimir * {
+    visibility: visible;
+  }
+  #recibo-imprimir, #etiquetas-imprimir {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+  .etiqueta-imprimir {
+    page-break-inside: avoid;
+  }
+}

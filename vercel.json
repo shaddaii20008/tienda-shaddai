@@ -1,0 +1,9 @@
+{
+  "crons": [
+    { "path": "/api/cron/reporte-diario", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/reporte-semanal", "schedule": "0 2 * * 1" },
+    { "path": "/api/cron/reporte-mensual", "schedule": "0 2 1 * *" },
+    { "path": "/api/cron/reporte-trimestral", "schedule": "0 2 1 1,4,7,10 *" },
+    { "path": "/api/cron/reporte-anual", "schedule": "0 2 1 1 *" }
+  ]
+}

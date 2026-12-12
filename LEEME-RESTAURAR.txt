@@ -1,0 +1,54 @@
+RESTAURAR TIENDA SHADDAI (proyecto completo, versión actual con todos los arreglos)
+=================================================================================
+
+Este zip es el proyecto entero, ya con los botones nuevos y las correcciones.
+Compiló sin errores en la prueba (next build).
+
+PASO 1 — Poner la carpeta
+  1. Clic derecho al zip > Extraer todo, en el Escritorio.
+  2. Debe quedar:  Escritorio\tienda-shaddai   (con package.json adentro).
+     Si quedó doble (tienda-shaddai\tienda-shaddai), saca la de adentro.
+
+PASO 2 — Instalar (terminal DENTRO de la carpeta tienda-shaddai)
+  En VS Code: Archivo > Abrir carpeta > tienda-shaddai, luego Terminal > Nueva terminal.
+  Corre:
+      npm install
+  (tarda unos minutos)
+
+PASO 3 — Recuperar tus claves (el archivo .env.local se borró)
+  Opción A (fácil):
+      npx vercel link        (elige tu proyecto existente de Tienda Shaddai)
+      npx vercel env pull .env.local
+  Opción B: en vercel.com > tu proyecto > Settings > Environment Variables,
+  copia cada valor a un archivo nuevo llamado  .env.local  en la raíz, así:
+      NEXT_PUBLIC_SUPABASE_URL=...
+      NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+      SUPABASE_SERVICE_ROLE_KEY=...
+      GEMINI_API_KEY=...
+      GMAIL_USER=...
+      GMAIL_APP_PASSWORD=...
+      CRON_SECRET=...
+  (Los de Supabase también están en supabase.com > tu proyecto > Settings > API.)
+
+PASO 4 — Probar
+      npm run dev
+  Abre http://localhost:3000
+
+PASO 5 — SQL (Supabase > SQL Editor), carpeta "sql", en orden 1, 2, 3.
+  En el 1 cambia TU_CORREO_AQUI por tu correo. Se pueden repetir sin problema.
+
+PASO 6 — Subir a internet cuando ya probaste
+      npx vercel --prod
+
+IMPORTANTE — SEGURIDAD
+  Tu repositorio de GitHub es PÚBLICO y tiene la carpeta whatsapp-bot/auth con la sesión
+  de WhatsApp. Cualquiera podría usarla. Hazlo hoy:
+   1. En el celular: WhatsApp > Dispositivos vinculados > cierra la sesión del bot.
+   2. En GitHub: repositorio > Settings > abajo "Change visibility" > Make private.
+  Este zip ya trae .gitignore para que no se vuelva a subir. Para reconectar el bot
+  después, vuelves a escanear el QR (el bot crea una sesión nueva).
+
+NOTAS
+  - Si cambiaste colores del tema después de octubre, pueden diferir: están en src\app\globals.css
+    (usé la versión lima del rediseño iOS).
+  - La carpeta whatsapp-bot no se instala sola; sigue igual que antes.

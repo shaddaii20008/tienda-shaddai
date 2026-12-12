@@ -1,0 +1,931 @@
+'use client'
+
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { toast } from 'sonner'
+import { supabase } from '@/lib/supabase'
+import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
+import { useEsMovil } from '@/lib/useEsMovil'
+import dynamic from 'next/dynamic'
+const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
+import {
+  Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+
+function normalizar(texto) {
+  return (texto || '').toLowerCase().trim().replace(/\s+/g, ' ')
+}
+
+export default function ConteoInventario() {
+  const [conteos, setConteos] = useState([])
+  const [conteoActivo, setConteoActivo] = useState(null)
+  const [items, setItems] = useState([])
+  const [proveedores, setProveedores] = useState([])
+  const [cargando, setCargando] = useState(true)
+
+  const [modalEscaneo, setModalEscaneo] = useState(false)
+  const [pestanaEscaneo, setPestanaEscaneo] = useState('camara') // 'camara' | 'teclado'
+  const esMovil = useEsMovil()
+  // En PC no hay cámara que usar: siempre teclado / lector
+  const pestanaActual = esMovil ? pestanaEscaneo : 'teclado'
+  const [codigoManual, setCodigoManual] = useState('')
+  const [procesandoCodigo, setProcesandoCodigo] = useState(false)
+  const [mostrarFormulario, setMostrarFormulario] = useState(false)
+  const [creandoProveedor, setCreandoProveedor] = useState(false)
+  const [nombreNuevoProveedor, setNombreNuevoProveedor] = useState('')
+  const [guardandoProveedor, setGuardandoProveedor] = useState(false)
+  const [formActual, setFormActual] = useState(null)
+  const [subiendoFoto, setSubiendoFoto] = useState(false)
+  const inputFotoConteoRef = useRef(null)
+  const [guardandoFormulario, setGuardandoFormulario] = useState(false)
+  const inputManualRef = useRef(null)
+
+  const [enviando, setEnviando] = useState(false)
+
+  async function cargarConteos() {
+    setCargando(true)
+    const { data } = await supabase.from('conteos_inventario').select('*').is('eliminado_en', null).order('creado_en', { ascending: false })
+    setConteos(data || [])
+    setCargando(false)
+  }
+
+  async function cargarProveedores() {
+    const { data } = await supabase.from('proveedores').select('id, nombre').order('nombre')
+    setProveedores(data || [])
+  }
+
+  useEffect(() => {
+    cargarConteos()
+    cargarProveedores()
+  }, [])
+
+  async function cargarItems(conteoId) {
+    const { data } = await supabase
+      .from('conteo_inventario_items')
+      .select('*')
+      .eq('conteo_id', conteoId)
+      .order('creado_en')
+    setItems(data || [])
+  }
+
+  async function eliminarConteo(e, conteo) {
+    e.stopPropagation()
+    const confirmar = window.confirm(`¿Enviar el conteo "${conteo.nombre}" a la papelera? Puedes restaurarlo después desde Papelera.`)
+    if (!confirmar) return
+
+    const { error } = await supabase.from('conteos_inventario').update({ eliminado_en: new Date().toISOString() }).eq('id', conteo.id)
+    if (error) {
+      toast.error('Error al eliminar', { description: error.message })
+      return
+    }
+    toast.success('Conteo enviado a la papelera')
+    cargarConteos()
+  }
+
+  async function crearConteo() {
+    const { data, error } = await supabase
+      .from('conteos_inventario')
+      .insert({ nombre: `Conteo ${new Date().toLocaleDateString('es-GT')}` })
+      .select()
+      .single()
+    if (error) {
+      toast.error('Error al crear el conteo', { description: error.message })
+      return
+    }
+    setConteoActivo(data)
+    setItems([])
+    cargarConteos()
+  }
+
+  function abrirConteo(conteo) {
+    setConteoActivo(conteo)
+    cargarItems(conteo.id)
+  }
+
+  function volverALista() {
+    setConteoActivo(null)
+    setItems([])
+    cargarConteos()
+  }
+
+  // ===== ESCANEO / AGREGAR FILA =====
+  function abrirModalEscaneo() {
+    setCodigoManual('')
+    setPestanaEscaneo('camara')
+    setMostrarFormulario(false)
+    setFormActual(null)
+    setModalEscaneo(true)
+  }
+
+  async function procesarCodigo(codigo) {
+    let limpio = (codigo || '').trim()
+    if (!limpio || procesandoCodigo) return
+    setProcesandoCodigo(true)
+
+    // ¿Es el código de barras de un COMBO/paquete (ej. cartón de 30)? Entonces cuenta el producto base
+    // y suma la cantidad del combo, en vez de crear un producto nuevo.
+    let cantidadPorEscaneo = 1
+    if (!items.find((i) => i.codigo_barras === limpio)) {
+      const { data: comboHit } = await supabase
+        .from('combos_producto')
+        .select('cantidad_base, nombre, productos(codigo_barras, nombre)')
+        .eq('codigo_barras', limpio)
+        .eq('activo', true)
+        .maybeSingle()
+      if (comboHit) {
+        const codigoBase = comboHit.productos?.codigo_barras
+        if (!codigoBase) {
+          toast.error('Ese código es de un combo, pero su producto base no tiene código de barras', {
+            description: 'Ponle código de barras al producto base en Inventario y vuelve a escanear.',
+          })
+          setProcesandoCodigo(false)
+          setCodigoManual('')
+          return
+        }
+        toast.info(`Combo "${comboHit.nombre}" = ${comboHit.cantidad_base} unid. de ${comboHit.productos?.nombre || 'producto'}`)
+        limpio = codigoBase
+        cantidadPorEscaneo = Number(comboHit.cantidad_base) || 1
+      }
+    }
+
+    // ¿Ya existe una fila con este código en el conteo actual? Si sí, solo sube la cantidad (sin formulario, para contar rápido).
+    const existente = items.find((i) => i.codigo_barras === limpio)
+    if (existente) {
+      const nuevaCantidad = Number(existente.cantidad) + cantidadPorEscaneo
+      const { error: errorSuma } = await supabase.from('conteo_inventario_items').update({ cantidad: nuevaCantidad }).eq('id', existente.id)
+      if (errorSuma) {
+        toast.error('No se pudo sumar la cantidad', { description: errorSuma.message })
+        setProcesandoCodigo(false)
+        return
+      }
+      setItems(items.map((i) => (i.id === existente.id ? { ...i, cantidad: nuevaCantidad } : i)))
+      toast.success('Cantidad actualizada', { description: `${existente.nombre || limpio}: ${nuevaCantidad}` })
+      setProcesandoCodigo(false)
+      setCodigoManual('')
+      return
+    }
+
+    // Producto nuevo en esta lista: buscar datos y abrir el formulario de confirmación
+    // (esto también detiene la cámara, porque deja de estar "activa" mientras se ve el formulario)
+    const { data: productoLocal } = await supabase
+      .from('productos')
+      .select('id, nombre, precio_compra, precio_venta, imagen_url')
+      .eq('codigo_barras', limpio)
+      .maybeSingle()
+
+    let nombre = '', imagen_url = null, precio_compra = '', precio_venta = '', producto_id = null, proveedor_id = ''
+
+    if (productoLocal) {
+      nombre = productoLocal.nombre
+      imagen_url = productoLocal.imagen_url
+      precio_compra = productoLocal.precio_compra ?? ''
+      precio_venta = productoLocal.precio_venta ?? ''
+      producto_id = productoLocal.id
+
+      const { data: pp } = await supabase
+        .from('producto_proveedores').select('proveedor_id').eq('producto_id', productoLocal.id).limit(1).maybeSingle()
+      if (pp) proveedor_id = pp.proveedor_id
+    } else {
+      const resultado = await buscarProductoOFF(limpio)
+      if (resultado.encontrado) {
+        nombre = resultado.nombre
+        imagen_url = resultado.imagen
+      }
+    }
+
+    setFormActual({
+      codigo_barras: limpio, nombre, imagen_url, precio_compra, precio_venta, producto_id, proveedor_id, cantidad: cantidadPorEscaneo,
+    })
+    setMostrarFormulario(true)
+    setProcesandoCodigo(false)
+    setCodigoManual('')
+  }
+
+  async function subirFotoConteo(e) {
+    const archivo = e.target.files?.[0]
+    if (!archivo) return
+
+    setSubiendoFoto(true)
+    const nombreArchivo = `${Date.now()}-${archivo.name}`
+    const { error } = await supabase.storage.from('conteo-fotos').upload(nombreArchivo, archivo)
+
+    if (error) {
+      toast.error('Error al subir la foto', { description: error.message })
+      setSubiendoFoto(false)
+      return
+    }
+
+    const { data } = supabase.storage.from('conteo-fotos').getPublicUrl(nombreArchivo)
+    actualizarCampoForm('imagen_url', data.publicUrl)
+    setSubiendoFoto(false)
+    e.target.value = ''
+  }
+
+  function actualizarCampoForm(campo, valor) {
+    setFormActual((f) => ({ ...f, [campo]: valor }))
+  }
+
+  function ajustarCantidadForm(delta) {
+    setFormActual((f) => ({ ...f, cantidad: Math.max(1, Number(f.cantidad || 1) + delta) }))
+  }
+
+  async function confirmarFormulario(e) {
+    e.preventDefault()
+    if (!formActual.nombre.trim()) {
+      toast.error('Escribe un nombre para el producto')
+      return
+    }
+    setGuardandoFormulario(true)
+
+    const { data: nuevaFila, error } = await supabase
+      .from('conteo_inventario_items')
+      .insert({
+        conteo_id: conteoActivo.id,
+        codigo_barras: formActual.codigo_barras || null,
+        nombre: formActual.nombre,
+        imagen_url: formActual.imagen_url || null,
+        precio_compra: formActual.precio_compra === '' ? null : parseFloat(formActual.precio_compra),
+        precio_venta: formActual.precio_venta === '' ? null : parseFloat(formActual.precio_venta),
+        producto_id: formActual.producto_id,
+        proveedor_id: formActual.proveedor_id || null,
+        cantidad: formActual.cantidad,
+      })
+      .select()
+      .single()
+
+    if (error) {
+      toast.error('Error al agregar la fila', { description: error.message })
+    } else {
+      setItems((prev) => [...prev, nuevaFila])
+      toast.success('Agregado a la lista', { description: formActual.nombre })
+      setMostrarFormulario(false)
+      setFormActual(null)
+      setCreandoProveedor(false)
+      setNombreNuevoProveedor('')
+      // regresa listo para escanear el siguiente producto
+    }
+    setGuardandoFormulario(false)
+  }
+
+  async function crearProveedorRapido() {
+    if (!nombreNuevoProveedor.trim()) {
+      toast.error('Escribe el nombre del proveedor')
+      return
+    }
+    setGuardandoProveedor(true)
+
+    const { data: nuevoProveedor, error } = await supabase
+      .from('proveedores')
+      .insert({ nombre: nombreNuevoProveedor.trim() })
+      .select()
+      .single()
+
+    if (error) {
+      toast.error('Error al crear el proveedor', { description: error.message })
+      setGuardandoProveedor(false)
+      return
+    }
+
+    setProveedores((prev) => [...prev, nuevoProveedor].sort((a, b) => a.nombre.localeCompare(b.nombre)))
+    actualizarCampoForm('proveedor_id', nuevoProveedor.id)
+    toast.success('Proveedor creado', { description: nuevoProveedor.nombre })
+    setCreandoProveedor(false)
+    setNombreNuevoProveedor('')
+    setGuardandoProveedor(false)
+  }
+
+  function cancelarFormulario() {
+    setMostrarFormulario(false)
+    setFormActual(null)
+    setCreandoProveedor(false)
+    setNombreNuevoProveedor('')
+  }
+
+
+  function agregarFilaVacia() {
+    procesarFilaManualVacia()
+  }
+
+  async function procesarFilaManualVacia() {
+    const { data: nuevaFila, error } = await supabase
+      .from('conteo_inventario_items')
+      .insert({ conteo_id: conteoActivo.id, cantidad: 1 })
+      .select()
+      .single()
+    if (error) {
+      toast.error('Error al agregar fila', { description: error.message })
+      return
+    }
+    setItems((prev) => [...prev, nuevaFila])
+  }
+
+  // ===== EDICIÓN DE CELDAS =====
+  const [subiendoFotoFila, setSubiendoFotoFila] = useState(null) // id de la fila subiendo, o null
+  const inputFotoFilaRef = useRef(null)
+  const [filaFotoActual, setFilaFotoActual] = useState(null)
+
+  function abrirSubidaFotoFila(id) {
+    setFilaFotoActual(id)
+    inputFotoFilaRef.current?.click()
+  }
+
+  async function subirFotoFila(e) {
+    const archivo = e.target.files?.[0]
+    if (!archivo || !filaFotoActual) return
+
+    setSubiendoFotoFila(filaFotoActual)
+    const nombreArchivo = `${Date.now()}-${archivo.name}`
+    const { error } = await supabase.storage.from('conteo-fotos').upload(nombreArchivo, archivo)
+
+    if (error) {
+      toast.error('Error al subir la foto', { description: error.message })
+      setSubiendoFotoFila(null)
+      e.target.value = ''
+      return
+    }
+
+    const { data } = supabase.storage.from('conteo-fotos').getPublicUrl(nombreArchivo)
+    actualizarCampoLocal(filaFotoActual, 'imagen_url', data.publicUrl)
+    await guardarCampo(filaFotoActual, 'imagen_url', data.publicUrl)
+    setSubiendoFotoFila(null)
+    e.target.value = ''
+    toast.success('Foto actualizada')
+  }
+
+  function actualizarCampoLocal(id, campo, valor) {
+    setItems(items.map((i) => (i.id === id ? { ...i, [campo]: valor } : i)))
+  }
+
+  async function guardarCampo(id, campo, valor) {
+    const { error } = await supabase.from('conteo_inventario_items').update({ [campo]: valor }).eq('id', id)
+    if (error) toast.error('No se pudo guardar el cambio', { description: error.message })
+  }
+
+  async function eliminarFila(id) {
+    const { error } = await supabase.from('conteo_inventario_items').delete().eq('id', id)
+    if (error) {
+      toast.error('No se pudo eliminar la fila', { description: error.message })
+      return
+    }
+    setItems(items.filter((i) => i.id !== id))
+  }
+
+  // ===== DUPLICADOS =====
+  const { codigosDuplicados, nombresDuplicados } = useMemo(() => {
+    const porCodigo = {}
+    const porNombre = {}
+    items.forEach((i) => {
+      if (i.codigo_barras) porCodigo[i.codigo_barras] = (porCodigo[i.codigo_barras] || 0) + 1
+      const n = normalizar(i.nombre)
+      if (n) porNombre[n] = (porNombre[n] || 0) + 1
+    })
+    return {
+      codigosDuplicados: new Set(Object.keys(porCodigo).filter((k) => porCodigo[k] > 1)),
+      nombresDuplicados: new Set(Object.keys(porNombre).filter((k) => porNombre[k] > 1)),
+    }
+  }, [items])
+
+  const hayDuplicados = codigosDuplicados.size > 0 || nombresDuplicados.size > 0
+
+  // ===== ENVIAR A INVENTARIO =====
+  async function enviarAInventario() {
+    if (items.length === 0) {
+      toast.error('No hay productos en este conteo')
+      return
+    }
+    const confirmar = window.confirm(
+      `Esto va a actualizar el stock de ${items.length} producto(s) en tu inventario real. ¿Continuar?`
+    )
+    if (!confirmar) return
+
+    setEnviando(true)
+    let actualizados = 0
+    let creados = 0
+    let reactivados = 0
+    let omitidos = 0
+    const errores = []
+    const vinculos = {} // id de fila del conteo -> id del producto recién creado
+
+    for (const item of items) {
+      const etiqueta = item.nombre || item.codigo_barras || 'Fila sin datos'
+      let productoId = item.producto_id
+      let estabaEnPapelera = false
+
+      // Si en el conteo es "nuevo" pero su código ya existe en el inventario (o en la papelera),
+      // se usa ese producto en vez de crear un duplicado.
+      if (!productoId && item.codigo_barras) {
+        const { data: yaExiste } = await supabase
+          .from('productos').select('id, activo').eq('codigo_barras', item.codigo_barras).limit(1).maybeSingle()
+        if (yaExiste) {
+          productoId = yaExiste.id
+          estabaEnPapelera = yaExiste.activo === false
+        }
+      }
+
+      if (productoId) {
+        const { data: filas, error } = await supabase.from('productos').update({
+          stock: item.cantidad,
+          ...(item.precio_compra ? { precio_compra: item.precio_compra } : {}),
+          ...(item.precio_venta ? { precio_venta: item.precio_venta } : {}),
+          ...(estabaEnPapelera ? { activo: true } : {}),
+          actualizado_en: new Date().toISOString(),
+        }).eq('id', productoId).select('id')
+
+        if (error) {
+          errores.push(`${etiqueta}: ${error.message}`)
+        } else if (!filas || filas.length === 0) {
+          // Cuando faltan permisos, la base de datos no da error: simplemente no actualiza nada.
+          errores.push(`${etiqueta}: no se pudo actualizar (revisa tus permisos de Inventario o Conteo)`)
+        } else {
+          actualizados++
+          if (estabaEnPapelera) reactivados++
+        }
+        continue
+      }
+
+      if (!item.nombre) {
+        omitidos++
+        continue
+      }
+
+      const { data: nuevoProd, error: errorNuevo } = await supabase
+        .from('productos')
+        .insert({
+          nombre: item.nombre,
+          codigo_barras: item.codigo_barras || null,
+          imagen_url: item.imagen_url || null,
+          precio_compra: item.precio_compra || 0,
+          precio_venta: item.precio_venta || 0,
+          stock: item.cantidad,
+          stock_minimo: 5,
+        })
+        .select()
+        .single()
+
+      if (errorNuevo || !nuevoProd) {
+        errores.push(`${etiqueta}: ${errorNuevo?.message || 'no se pudo crear el producto'}`)
+        continue
+      }
+
+      creados++
+      vinculos[item.id] = nuevoProd.id
+      // Guarda el vínculo para que, si hay que reintentar el envío, este producto no se vuelva a crear
+      await supabase.from('conteo_inventario_items').update({ producto_id: nuevoProd.id }).eq('id', item.id)
+
+      if (item.proveedor_id) {
+        await supabase.from('producto_proveedores').insert({ producto_id: nuevoProd.id, proveedor_id: item.proveedor_id })
+      }
+    }
+
+    if (Object.keys(vinculos).length > 0) {
+      setItems((prev) => prev.map((i) => (vinculos[i.id] ? { ...i, producto_id: vinculos[i.id] } : i)))
+    }
+
+    // Si algo falló, el conteo NO se cierra: se puede corregir y volver a enviar sin duplicar nada.
+    if (errores.length > 0) {
+      toast.error(`${errores.length} fila(s) con problema — el conteo sigue abierto`, {
+        description:
+          `${actualizados} actualizado(s), ${creados} nuevo(s). ` +
+          errores.slice(0, 3).join(' · ') +
+          (errores.length > 3 ? ` … y ${errores.length - 3} más` : ''),
+        duration: 15000,
+      })
+      setEnviando(false)
+      return
+    }
+
+    const { error: errorCierre } = await supabase.from('conteos_inventario').update({
+      estado: 'finalizado', finalizado_en: new Date().toISOString(),
+    }).eq('id', conteoActivo.id)
+
+    if (errorCierre) {
+      toast.error('El stock se actualizó, pero no se pudo cerrar el conteo', { description: errorCierre.message })
+      setEnviando(false)
+      return
+    }
+
+    toast.success('Inventario actualizado', {
+      description:
+        `${actualizados} actualizado(s), ${creados} nuevo(s)` +
+        (reactivados > 0 ? `, ${reactivados} sacado(s) de la papelera` : '') +
+        (omitidos > 0 ? `, ${omitidos} fila(s) vacía(s) omitida(s)` : ''),
+    })
+    setEnviando(false)
+    volverALista()
+  }
+
+  // ===== DESCARGAR EXCEL =====
+  async function descargarExcel() {
+    const XLSX = await import('xlsx')
+    const filas = items.map((i) => ({
+      'Código de barras': i.codigo_barras || '',
+      'Nombre': i.nombre || '',
+      'Proveedor': proveedores.find((p) => p.id === i.proveedor_id)?.nombre || '',
+      'Precio de compra': i.precio_compra || '',
+      'Precio de venta': i.precio_venta || '',
+      'Cantidad': i.cantidad || '',
+    }))
+    const hoja = XLSX.utils.json_to_sheet(filas)
+    const libro = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(libro, hoja, 'Conteo')
+    XLSX.writeFile(libro, `${conteoActivo.nombre.replace(/\s+/g, '_')}.xlsx`)
+    toast.success('Excel descargado')
+  }
+
+  // ============ VISTA: LISTA DE CONTEOS ============
+  if (!conteoActivo) {
+    return (
+      <div className="w-full">
+        <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-neutral-900">Conteo de inventario</h1>
+            <p className="text-sm text-neutral-500 mt-1">Para los días que haces inventario general</p>
+          </div>
+          <Button onClick={crearConteo} className="bg-neutral-900 hover:bg-neutral-800">
+            <Plus size={16} className="mr-1" /> Nuevo conteo
+          </Button>
+        </div>
+
+        {cargando ? (
+          <p className="text-sm text-neutral-500">Cargando...</p>
+        ) : conteos.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-neutral-200 p-8 text-center">
+            <ClipboardList size={26} className="text-neutral-300 mx-auto mb-2" />
+            <p className="text-sm text-neutral-500">Todavía no has hecho ningún conteo.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {conteos.map((c) => (
+              <div
+                key={c.id}
+                onClick={() => abrirConteo(c)}
+                className="w-full bg-white rounded-2xl border border-neutral-200 p-4 flex items-center justify-between hover:border-primary-300 text-left cursor-pointer"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-neutral-800">{c.nombre}</p>
+                  <p className="text-xs text-neutral-400">{new Date(c.creado_en).toLocaleString('es-GT')}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                    c.estado === 'finalizado' ? 'bg-primary-50 text-primary-600' : 'bg-secondary-100 text-neutral-700'
+                  }`}>
+                    {c.estado === 'finalizado' ? 'Finalizado' : 'En progreso'}
+                  </span>
+                  <button
+                    onClick={(e) => eliminarConteo(e, c)}
+                    className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                    title="Enviar a la papelera"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // ============ VISTA: CONTEO ACTIVO (tabla tipo Excel) ============
+  return (
+    <div className="w-full">
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+        <div>
+          <button onClick={volverALista} className="text-xs text-neutral-400 hover:text-neutral-600 mb-1">← Volver</button>
+          <h1 className="text-xl font-bold text-neutral-900">{conteoActivo.nombre}</h1>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <Button onClick={abrirModalEscaneo} className="bg-neutral-900 hover:bg-neutral-800">
+            <Plus size={16} className="mr-1" /> Escanear producto
+          </Button>
+          <Button onClick={descargarExcel} variant="outline" className="border-neutral-200">
+            <Download size={16} className="mr-1.5" /> Descargar Excel
+          </Button>
+          <Button onClick={enviarAInventario} disabled={enviando} className="bg-primary-700 hover:bg-primary-800">
+            <Send size={16} className="mr-1.5" /> {enviando ? 'Enviando...' : 'Enviar a inventario'}
+          </Button>
+        </div>
+      </div>
+
+      {hayDuplicados && (
+        <div className="flex items-center gap-2 bg-tertiary-50 text-tertiary-600 text-sm rounded-xl px-4 py-2.5 mb-4">
+          <AlertTriangle size={15} />
+          Hay filas con código o nombre repetido — están resaltadas en la tabla.
+        </div>
+      )}
+
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        ref={inputFotoFilaRef}
+        onChange={subirFotoFila}
+        className="hidden"
+      />
+
+      <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-neutral-200 text-left text-xs text-neutral-400 uppercase">
+              <th className="p-2 w-12">Img</th>
+              <th className="p-2 min-w-[130px]">Código</th>
+              <th className="p-2 min-w-[180px]">Nombre</th>
+              <th className="p-2 min-w-[140px]">Proveedor</th>
+              <th className="p-2 min-w-[100px]">Compra</th>
+              <th className="p-2 min-w-[100px]">Venta</th>
+              <th className="p-2 min-w-[90px]">Cantidad</th>
+              <th className="p-2 w-10"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => {
+              const codigoDup = i.codigo_barras && codigosDuplicados.has(i.codigo_barras)
+              const nombreDup = i.nombre && nombresDuplicados.has(normalizar(i.nombre))
+              const filaConAlerta = codigoDup || nombreDup
+              return (
+                <tr key={i.id} className={`border-b border-neutral-100 ${filaConAlerta ? 'bg-tertiary-50/50' : ''}`}>
+                  <td className="p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => abrirSubidaFotoFila(i.id)}
+                      className="w-9 h-9 rounded-lg bg-neutral-100 overflow-hidden flex items-center justify-center relative hover:opacity-80"
+                      title="Tomar o cambiar foto"
+                    >
+                      {subiendoFotoFila === i.id ? (
+                        <Loader2 size={14} className="animate-spin text-neutral-400" />
+                      ) : i.imagen_url ? (
+                        <img referrerPolicy="no-referrer" src={i.imagen_url} className="w-full h-full object-cover" />
+                      ) : (
+                        <ImagePlus size={14} className="text-neutral-300" />
+                      )}
+                    </button>
+                  </td>
+                  <td className="p-1.5">
+                    <input
+                      value={i.codigo_barras || ''}
+                      onChange={(e) => actualizarCampoLocal(i.id, 'codigo_barras', e.target.value)}
+                      onBlur={(e) => guardarCampo(i.id, 'codigo_barras', e.target.value)}
+                      className={`w-full text-xs border rounded px-2 py-1.5 ${codigoDup ? 'border-tertiary-400' : 'border-neutral-200'}`}
+                    />
+                  </td>
+                  <td className="p-1.5">
+                    <input
+                      value={i.nombre || ''}
+                      onChange={(e) => actualizarCampoLocal(i.id, 'nombre', e.target.value)}
+                      onBlur={(e) => guardarCampo(i.id, 'nombre', e.target.value)}
+                      className={`w-full text-xs border rounded px-2 py-1.5 ${nombreDup ? 'border-tertiary-400' : 'border-neutral-200'}`}
+                    />
+                  </td>
+                  <td className="p-1.5">
+                    <select
+                      value={i.proveedor_id || ''}
+                      onChange={(e) => { actualizarCampoLocal(i.id, 'proveedor_id', e.target.value || null); guardarCampo(i.id, 'proveedor_id', e.target.value || null) }}
+                      className="w-full text-xs border border-neutral-200 rounded px-1.5 py-1.5"
+                    >
+                      <option value="">—</option>
+                      {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                    </select>
+                  </td>
+                  <td className="p-1.5">
+                    <input
+                      type="number" step="0.01"
+                      value={i.precio_compra ?? ''}
+                      onChange={(e) => actualizarCampoLocal(i.id, 'precio_compra', e.target.value)}
+                      onBlur={(e) => guardarCampo(i.id, 'precio_compra', parseFloat(e.target.value) || null)}
+                      className="w-full text-xs border border-neutral-200 rounded px-2 py-1.5"
+                    />
+                  </td>
+                  <td className="p-1.5">
+                    <input
+                      type="number" step="0.01"
+                      value={i.precio_venta ?? ''}
+                      onChange={(e) => actualizarCampoLocal(i.id, 'precio_venta', e.target.value)}
+                      onBlur={(e) => guardarCampo(i.id, 'precio_venta', parseFloat(e.target.value) || null)}
+                      className="w-full text-xs border border-neutral-200 rounded px-2 py-1.5"
+                    />
+                  </td>
+                  <td className="p-1.5">
+                    <input
+                      type="number"
+                      value={i.cantidad ?? ''}
+                      onChange={(e) => actualizarCampoLocal(i.id, 'cantidad', e.target.value)}
+                      onBlur={(e) => guardarCampo(i.id, 'cantidad', parseFloat(e.target.value) || 0)}
+                      className="w-full text-xs border border-neutral-200 rounded px-2 py-1.5 font-semibold"
+                    />
+                  </td>
+                  <td className="p-1.5 text-center">
+                    <button onClick={() => eliminarFila(i.id)} className="text-neutral-300 hover:text-tertiary-500">
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+
+        <button
+          onClick={agregarFilaVacia}
+          className="w-full text-xs text-neutral-400 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
+        >
+          + Agregar fila en blanco
+        </button>
+      </div>
+
+      {/* MODAL ESCANEO */}
+      <Dialog open={modalEscaneo} onOpenChange={setModalEscaneo}>
+        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{mostrarFormulario ? 'Confirmar producto' : 'Escanear producto'}</DialogTitle>
+          </DialogHeader>
+
+          {!mostrarFormulario ? (
+            <>
+              {esMovil && (
+              <div className="flex gap-2 mb-2">
+                <button
+                  onClick={() => setPestanaEscaneo('camara')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium rounded-md py-2 ${
+                    pestanaActual === 'camara' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500'
+                  }`}
+                >
+                  <Camera size={14} /> Cámara
+                </button>
+                <button
+                  onClick={() => { setPestanaEscaneo('teclado'); setTimeout(() => inputManualRef.current?.focus(), 50) }}
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium rounded-md py-2 ${
+                    pestanaActual === 'teclado' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500'
+                  }`}
+                >
+                  <Keyboard size={14} /> Teclado / Lector
+                </button>
+              </div>
+              )}
+
+              {pestanaActual === 'camara' ? (
+                <EscanerCamara activo={pestanaActual === 'camara' && !mostrarFormulario} onDetectado={procesarCodigo} />
+              ) : (
+                <div className="grid gap-2">
+                  <Input
+                    ref={inputManualRef}
+                    autoFocus={!esMovil}
+                    placeholder="Código de barras"
+                    value={codigoManual}
+                    onChange={(e) => setCodigoManual(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && procesarCodigo(codigoManual)}
+                  />
+                  <Button onClick={() => procesarCodigo(codigoManual)} disabled={procesandoCodigo} className="bg-neutral-900 hover:bg-neutral-800">
+                    {procesandoCodigo ? <span className="flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Buscando...</span> : 'Agregar'}
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <form onSubmit={confirmarFormulario} className="grid gap-3 mt-1">
+              <div className="flex flex-col items-center gap-2">
+                <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 flex items-center justify-center">
+                  {formActual.imagen_url ? (
+                    <img referrerPolicy="no-referrer" src={formActual.imagen_url} alt="Producto" className="w-full h-full object-cover" />
+                  ) : (
+                    <ImagePlus size={22} className="text-neutral-300" />
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  ref={inputFotoConteoRef}
+                  onChange={subirFotoConteo}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => inputFotoConteoRef.current?.click()}
+                  disabled={subiendoFoto}
+                  className="text-xs font-medium text-primary-600 hover:underline"
+                >
+                  {subiendoFoto ? 'Subiendo...' : formActual.imagen_url ? 'Cambiar foto' : 'Tomar o subir foto'}
+                </button>
+              </div>
+              <p className="text-xs text-neutral-400 text-center">Código: {formActual.codigo_barras}</p>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-500 mb-1">Nombre *</label>
+                <Input
+                  value={formActual.nombre}
+                  onChange={(e) => actualizarCampoForm('nombre', e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-500 mb-1">Proveedor</label>
+                {!creandoProveedor ? (
+                  <select
+                    value={formActual.proveedor_id}
+                    onChange={(e) => {
+                      if (e.target.value === '__nuevo__') setCreandoProveedor(true)
+                      else actualizarCampoForm('proveedor_id', e.target.value)
+                    }}
+                    className="w-full border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                  >
+                    <option value="">— Sin proveedor —</option>
+                    {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                    <option value="__nuevo__">+ Crear nuevo proveedor</option>
+                  </select>
+                ) : (
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Nombre del proveedor"
+                      value={nombreNuevoProveedor}
+                      onChange={(e) => setNombreNuevoProveedor(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), crearProveedorRapido())}
+                      autoFocus
+                    />
+                    <Button
+                      type="button"
+                      onClick={crearProveedorRapido}
+                      disabled={guardandoProveedor}
+                      className="bg-neutral-900 hover:bg-neutral-800 shrink-0"
+                    >
+                      {guardandoProveedor ? '...' : 'Crear'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => { setCreandoProveedor(false); setNombreNuevoProveedor('') }}
+                      className="shrink-0"
+                    >
+                      <X size={15} />
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-500 mb-1">Precio compra</label>
+                  <Input
+                    type="number" step="0.01"
+                    value={formActual.precio_compra}
+                    onChange={(e) => actualizarCampoForm('precio_compra', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-500 mb-1">Precio venta</label>
+                  <Input
+                    type="number" step="0.01"
+                    value={formActual.precio_venta}
+                    onChange={(e) => actualizarCampoForm('precio_venta', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-500 mb-1">Cantidad</label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => ajustarCantidadForm(-1)}
+                    className="w-10 h-10 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                  >
+                    <Minus size={16} />
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formActual.cantidad}
+                    onChange={(e) => actualizarCampoForm('cantidad', parseInt(e.target.value) || 1)}
+                    className="flex-1 text-center border border-neutral-200 rounded-lg py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => ajustarCantidadForm(1)}
+                    className="w-10 h-10 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 mt-1">
+                <Button type="submit" disabled={guardandoFormulario} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+                  {guardandoFormulario ? 'Agregando...' : 'Agregar a la lista'}
+                </Button>
+                <Button type="button" variant="outline" onClick={cancelarFormulario} className="w-full">
+                  Cancelar
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
