@@ -35,6 +35,10 @@ export default function ConteoInventario() {
   const [codigoManual, setCodigoManual] = useState('')
   const [procesandoCodigo, setProcesandoCodigo] = useState(false)
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
+  // Cuando el código escaneado YA está en la tabla del conteo: en vez de duplicar la fila o sumar sola,
+  // se pregunta cuántas unidades más se encontraron.
+  const [sumaPendiente, setSumaPendiente] = useState(null) // { itemId, cantidad, nota }
+  const [guardandoSuma, setGuardandoSuma] = useState(false)
   const [creandoProveedor, setCreandoProveedor] = useState(false)
   const [nombreNuevoProveedor, setNombreNuevoProveedor] = useState('')
   const [guardandoProveedor, setGuardandoProveedor] = useState(false)
@@ -117,6 +121,7 @@ export default function ConteoInventario() {
     setCodigoManual('')
     setPestanaEscaneo('camara')
     setMostrarFormulario(false)
+    setSumaPendiente(null)
     setFormActual(null)
     setModalEscaneo(true)
   }
@@ -152,18 +157,15 @@ export default function ConteoInventario() {
       }
     }
 
-    // ¿Ya existe una fila con este código en el conteo actual? Si sí, solo sube la cantidad (sin formulario, para contar rápido).
+    // ¿Ya existe una fila con este código en el conteo actual? Entonces NO se crea otra fila:
+    // se muestra lo que ya hay contado y se pregunta cuántas unidades más sumar.
     const existente = items.find((i) => i.codigo_barras === limpio)
     if (existente) {
-      const nuevaCantidad = Number(existente.cantidad) + cantidadPorEscaneo
-      const { error: errorSuma } = await supabase.from('conteo_inventario_items').update({ cantidad: nuevaCantidad }).eq('id', existente.id)
-      if (errorSuma) {
-        toast.error('No se pudo sumar la cantidad', { description: errorSuma.message })
-        setProcesandoCodigo(false)
-        return
-      }
-      setItems(items.map((i) => (i.id === existente.id ? { ...i, cantidad: nuevaCantidad } : i)))
-      toast.success('Cantidad actualizada', { description: `${existente.nombre || limpio}: ${nuevaCantidad}` })
+      setSumaPendiente({
+        itemId: existente.id,
+        cantidad: cantidadPorEscaneo,
+        nota: cantidadPorEscaneo > 1 ? `Combo escaneado: trae ${cantidadPorEscaneo} unidades` : '',
+      })
       setProcesandoCodigo(false)
       setCodigoManual('')
       return
@@ -205,6 +207,32 @@ export default function ConteoInventario() {
     setCodigoManual('')
   }
 
+  function cambiarCantidadSuma(valor) {
+    const n = Math.max(1, Math.min(99999, parseInt(valor, 10) || 1))
+    setSumaPendiente((sp) => (sp ? { ...sp, cantidad: n } : sp))
+  }
+
+  async function confirmarSuma() {
+    if (!sumaPendiente || guardandoSuma) return
+    const fila = items.find((i) => i.id === sumaPendiente.itemId)
+    if (!fila) {
+      setSumaPendiente(null)
+      return
+    }
+    setGuardandoSuma(true)
+    const nuevaCantidad = Number(fila.cantidad || 0) + Number(sumaPendiente.cantidad || 0)
+    const { error } = await supabase.from('conteo_inventario_items').update({ cantidad: nuevaCantidad }).eq('id', fila.id)
+    setGuardandoSuma(false)
+    if (error) {
+      toast.error('No se pudo sumar la cantidad', { description: error.message })
+      return
+    }
+    setItems((prev) => prev.map((i) => (i.id === fila.id ? { ...i, cantidad: nuevaCantidad } : i)))
+    toast.success('Cantidad actualizada', { description: `${fila.nombre || fila.codigo_barras}: ${Number(fila.cantidad || 0)} + ${sumaPendiente.cantidad} = ${nuevaCantidad}` })
+    setSumaPendiente(null)
+    setTimeout(() => inputManualRef.current?.focus(), 50) // listo para escanear el siguiente
+  }
+
   async function subirFotoConteo(e) {
     const archivo = e.target.files?.[0]
     if (!archivo) return
@@ -237,6 +265,14 @@ export default function ConteoInventario() {
     e.preventDefault()
     if (!formActual.nombre.trim()) {
       toast.error('Escribe un nombre para el producto')
+      return
+    }
+    // Seguridad extra: si mientras tanto ese código ya quedó en la tabla, no se duplica; se pasa a "sumar".
+    const yaEsta = formActual.codigo_barras && items.find((i) => i.codigo_barras === formActual.codigo_barras)
+    if (yaEsta) {
+      setSumaPendiente({ itemId: yaEsta.id, cantidad: Math.max(1, Number(formActual.cantidad) || 1), nota: '' })
+      setMostrarFormulario(false)
+      setFormActual(null)
       return
     }
     setGuardandoFormulario(true)
@@ -741,10 +777,95 @@ export default function ConteoInventario() {
       <Dialog open={modalEscaneo} onOpenChange={setModalEscaneo}>
         <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{mostrarFormulario ? 'Confirmar producto' : 'Escanear producto'}</DialogTitle>
+            <DialogTitle>{sumaPendiente ? 'Ya está en el conteo' : mostrarFormulario ? 'Confirmar producto' : 'Escanear producto'}</DialogTitle>
           </DialogHeader>
 
-          {!mostrarFormulario ? (
+          {sumaPendiente ? (
+            (() => {
+              const fila = items.find((i) => i.id === sumaPendiente.itemId)
+              if (!fila) return null
+              const hay = Number(fila.cantidad || 0)
+              return (
+                <div className="grid gap-4 mt-1">
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-md overflow-hidden bg-neutral-100 flex items-center justify-center shrink-0">
+                      {fila.imagen_url ? (
+                        <img referrerPolicy="no-referrer" src={fila.imagen_url} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <ImagePlus size={20} className="text-neutral-300" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-neutral-900 leading-tight">{fila.nombre || 'Sin nombre'}</p>
+                      <p className="text-xs font-mono text-neutral-500">{fila.codigo_barras}</p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-md bg-neutral-50 border border-neutral-200 px-3 py-2.5 text-sm text-neutral-700">
+                    Ya hay <span className="font-bold text-neutral-900">{hay}</span> contado(s) de este producto en esta lista.
+                    {sumaPendiente.nota && <p className="text-xs text-neutral-500 mt-0.5">{sumaPendiente.nota}</p>}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-500 mb-1">¿Cuántos más agregar?</label>
+                    <div className="flex items-center h-12 border border-neutral-300 rounded-md bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => cambiarCantidadSuma(sumaPendiente.cantidad - 1)}
+                        className="w-12 h-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center"
+                      >
+                        <Minus size={16} />
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        autoFocus
+                        onFocus={(e) => e.target.select()}
+                        value={sumaPendiente.cantidad}
+                        onChange={(e) => cambiarCantidadSuma(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && confirmarSuma()}
+                        className="flex-1 min-w-0 w-full text-center text-xl font-bold outline-none bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => cambiarCantidadSuma(sumaPendiente.cantidad + 1)}
+                        className="w-12 h-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center"
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5 mt-2">
+                      {[1, 5, 10, 12, 24].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => cambiarCantidadSuma(n)}
+                          className={`flex-1 h-8 rounded-md text-sm font-semibold border ${
+                            sumaPendiente.cantidad === n ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="text-center text-base text-neutral-700">
+                    {hay} + <span className="font-bold">{sumaPendiente.cantidad}</span> = <span className="text-2xl font-extrabold text-neutral-900">{hay + Number(sumaPendiente.cantidad || 0)}</span>
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button type="button" variant="outline" onClick={() => setSumaPendiente(null)} className="border-neutral-200">
+                      Cancelar
+                    </Button>
+                    <Button type="button" onClick={confirmarSuma} disabled={guardandoSuma} className="bg-neutral-900 hover:bg-neutral-800">
+                      {guardandoSuma ? 'Guardando...' : 'Sumar'}
+                    </Button>
+                  </div>
+                </div>
+              )
+            })()
+          ) : !mostrarFormulario ? (
             <>
               {esMovil && (
               <div className="flex gap-2 mb-2">
@@ -768,7 +889,7 @@ export default function ConteoInventario() {
               )}
 
               {pestanaActual === 'camara' ? (
-                <EscanerCamara activo={pestanaActual === 'camara' && !mostrarFormulario} onDetectado={procesarCodigo} />
+                <EscanerCamara activo={pestanaActual === 'camara' && !mostrarFormulario && !sumaPendiente} onDetectado={procesarCodigo} />
               ) : (
                 <div className="grid gap-2">
                   <Input
