@@ -37,6 +37,11 @@ export default function ConteoInventario() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   // Cuando el código escaneado YA está en la tabla del conteo: en vez de duplicar la fila o sumar sola,
   // se pregunta cuántas unidades más se encontraron.
+  const itemsRef = useRef([])
+  const procesandoRef = useRef(false)
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
   const [sumaPendiente, setSumaPendiente] = useState(null) // { itemId, cantidad, nota }
   const [guardandoSuma, setGuardandoSuma] = useState(false)
   const [creandoProveedor, setCreandoProveedor] = useState(false)
@@ -126,15 +131,23 @@ export default function ConteoInventario() {
     setModalEscaneo(true)
   }
 
+  function liberarProcesando() {
+    procesandoRef.current = false
+    setProcesandoCodigo(false)
+  }
+
   async function procesarCodigo(codigo) {
     let limpio = (codigo || '').trim()
-    if (!limpio || procesandoCodigo) return
+    // El lector de cámara puede mandar el mismo código varias veces seguidas: solo se atiende uno a la vez.
+    if (!limpio || procesandoRef.current) return
+    procesandoRef.current = true
     setProcesandoCodigo(true)
+    const itemsActuales = itemsRef.current // siempre la lista más reciente (la cámara guarda copias viejas)
 
     // ¿Es el código de barras de un COMBO/paquete (ej. cartón de 30)? Entonces cuenta el producto base
     // y suma la cantidad del combo, en vez de crear un producto nuevo.
     let cantidadPorEscaneo = 1
-    if (!items.find((i) => i.codigo_barras === limpio)) {
+    if (!itemsActuales.find((i) => i.codigo_barras === limpio)) {
       const { data: comboHit } = await supabase
         .from('combos_producto')
         .select('cantidad_base, nombre, productos(codigo_barras, nombre)')
@@ -147,7 +160,7 @@ export default function ConteoInventario() {
           toast.error('Ese código es de un combo, pero su producto base no tiene código de barras', {
             description: 'Ponle código de barras al producto base en Inventario y vuelve a escanear.',
           })
-          setProcesandoCodigo(false)
+          liberarProcesando()
           setCodigoManual('')
           return
         }
@@ -159,14 +172,14 @@ export default function ConteoInventario() {
 
     // ¿Ya existe una fila con este código en el conteo actual? Entonces NO se crea otra fila:
     // se muestra lo que ya hay contado y se pregunta cuántas unidades más sumar.
-    const existente = items.find((i) => i.codigo_barras === limpio)
+    const existente = itemsActuales.find((i) => i.codigo_barras === limpio)
     if (existente) {
       setSumaPendiente({
         itemId: existente.id,
         cantidad: cantidadPorEscaneo,
         nota: cantidadPorEscaneo > 1 ? `Combo escaneado: trae ${cantidadPorEscaneo} unidades` : '',
       })
-      setProcesandoCodigo(false)
+      liberarProcesando()
       setCodigoManual('')
       return
     }
@@ -203,7 +216,7 @@ export default function ConteoInventario() {
       codigo_barras: limpio, nombre, imagen_url, precio_compra, precio_venta, producto_id, proveedor_id, cantidad: cantidadPorEscaneo,
     })
     setMostrarFormulario(true)
-    setProcesandoCodigo(false)
+    liberarProcesando()
     setCodigoManual('')
   }
 
