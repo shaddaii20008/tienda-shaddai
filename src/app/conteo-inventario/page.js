@@ -5,11 +5,12 @@ import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import { useEsMovil } from '@/lib/useEsMovil'
+import { usePantallaChica } from '@/lib/usePantallaChica'
 import { coincide, palabras } from '@/lib/buscar'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import {
-  Check, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
+  Check, ChevronDown, ChevronUp, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,6 +37,9 @@ export default function ConteoInventario() {
   const [masivoProveedor, setMasivoProveedor] = useState('')
   const [aplicandoMasivo, setAplicandoMasivo] = useState(false)
   const [soloSinCategoria, setSoloSinCategoria] = useState(false)
+  const pantallaChica = usePantallaChica() // celular: filas como tarjetas plegables en vez de tabla
+  const [filaAbierta, setFilaAbierta] = useState(null) // tarjeta desplegada en el celular
+  const [limiteMovil, setLimiteMovil] = useState({ firma: '', n: 50 }) // cuántas tarjetas se dibujan; vuelve a 50 si cambia la búsqueda o el filtro
   const [enviandoFilaId, setEnviandoFilaId] = useState(null) // fila que se está mandando al inventario
   const [enviadosIds, setEnviadosIds] = useState(() => new Set()) // filas ya enviadas desde su botón (en esta sesión)
   const [cargando, setCargando] = useState(true)
@@ -67,7 +71,7 @@ export default function ConteoInventario() {
   useEffect(() => {
     itemsRef.current = items
   }, [items])
-  const [sumaPendiente, setSumaPendiente] = useState(null) // { itemId, cantidad, nota }
+  const [sumaPendiente, setSumaPendiente] = useState(null) // { itemId, cantidad, cantidadInicial, modo: 'sumar'|'restar'|'total', nota, edit: null | {campos a editar} }
   const [guardandoSuma, setGuardandoSuma] = useState(false)
   const [creandoProveedor, setCreandoProveedor] = useState(false)
   const [nombreNuevoProveedor, setNombreNuevoProveedor] = useState('')
@@ -212,6 +216,9 @@ export default function ConteoInventario() {
       setSumaPendiente({
         itemId: existente.id,
         cantidad: cantidadPorEscaneo,
+        cantidadInicial: cantidadPorEscaneo,
+        modo: 'sumar',
+        edit: null,
         nota: cantidadPorEscaneo > 1 ? `Combo escaneado: trae ${cantidadPorEscaneo} unidades` : '',
       })
       liberarProcesando()
@@ -257,8 +264,51 @@ export default function ConteoInventario() {
   }
 
   function cambiarCantidadSuma(valor) {
-    const n = Math.max(1, Math.min(99999, parseInt(valor, 10) || 1))
-    setSumaPendiente((sp) => (sp ? { ...sp, cantidad: n } : sp))
+    setSumaPendiente((sp) => {
+      if (!sp) return sp
+      const minimo = sp.modo === 'total' ? 0 : 1
+      const n = Math.max(minimo, Math.min(99999, parseInt(valor, 10) || minimo))
+      return { ...sp, cantidad: n }
+    })
+  }
+
+  // Cambia entre sumar, restar o corregir el total (fijar la cantidad exacta)
+  function cambiarModoSuma(modo) {
+    setSumaPendiente((sp) => {
+      if (!sp) return sp
+      const fila = items.find((i) => i.id === sp.itemId)
+      return { ...sp, modo, cantidad: modo === 'total' ? Number(fila?.cantidad || 0) : sp.cantidadInicial }
+    })
+  }
+
+  function abrirEdicionSuma() {
+    setSumaPendiente((sp) => {
+      if (!sp) return sp
+      const fila = items.find((i) => i.id === sp.itemId)
+      if (!fila) return sp
+      return {
+        ...sp,
+        edit: {
+          nombre: fila.nombre || '',
+          categoria_id: fila.categoria_id || '',
+          proveedor_id: fila.proveedor_id || '',
+          precio_compra: fila.precio_compra ?? '',
+          precio_venta: fila.precio_venta ?? '',
+        },
+      }
+    })
+  }
+
+  function cambiarCampoEdicionSuma(campo, valor) {
+    setSumaPendiente((sp) => (sp && sp.edit ? { ...sp, edit: { ...sp.edit, [campo]: valor } } : sp))
+  }
+
+  // Resultado de la cuenta según el modo elegido
+  function resultadoSuma(hay, sp) {
+    const c = Number(sp.cantidad || 0)
+    if (sp.modo === 'restar') return Math.max(0, hay - c)
+    if (sp.modo === 'total') return c
+    return hay + c
   }
 
   async function confirmarSuma() {
@@ -268,16 +318,43 @@ export default function ConteoInventario() {
       setSumaPendiente(null)
       return
     }
+    const hay = Number(fila.cantidad || 0)
+    const nuevaCantidad = resultadoSuma(hay, sumaPendiente)
+    const cambios = { cantidad: nuevaCantidad }
+
+    // Si se abrió «Editar datos», se guardan también los campos que cambiaron
+    const e = sumaPendiente.edit
+    if (e) {
+      const nombre = e.nombre.trim()
+      if (!nombre) {
+        toast.error('El nombre no puede quedar vacío')
+        return
+      }
+      if (nombre !== (fila.nombre || '')) cambios.nombre = nombre
+      if ((e.categoria_id || null) !== (fila.categoria_id || null)) cambios.categoria_id = e.categoria_id || null
+      if ((e.proveedor_id || null) !== (fila.proveedor_id || null)) cambios.proveedor_id = e.proveedor_id || null
+      const pc = e.precio_compra === '' ? null : parseFloat(e.precio_compra)
+      const pv = e.precio_venta === '' ? null : parseFloat(e.precio_venta)
+      if (pc !== (fila.precio_compra ?? null)) cambios.precio_compra = pc
+      if (pv !== (fila.precio_venta ?? null)) cambios.precio_venta = pv
+    }
+
     setGuardandoSuma(true)
-    const nuevaCantidad = Number(fila.cantidad || 0) + Number(sumaPendiente.cantidad || 0)
-    const { error } = await supabase.from('conteo_inventario_items').update({ cantidad: nuevaCantidad }).eq('id', fila.id)
+    const { error } = await supabase.from('conteo_inventario_items').update(cambios).eq('id', fila.id)
     setGuardandoSuma(false)
     if (error) {
-      toast.error('No se pudo sumar la cantidad', { description: error.message })
+      toast.error('No se pudo guardar', { description: error.message })
       return
     }
-    setItems((prev) => prev.map((i) => (i.id === fila.id ? { ...i, cantidad: nuevaCantidad } : i)))
-    toast.success('Cantidad actualizada', { description: `${fila.nombre || fila.codigo_barras}: ${Number(fila.cantidad || 0)} + ${sumaPendiente.cantidad} = ${nuevaCantidad}` })
+    setItems((prev) => prev.map((i) => (i.id === fila.id ? { ...i, ...cambios } : i)))
+    const signo = sumaPendiente.modo === 'restar' ? '−' : '+'
+    const cuenta = sumaPendiente.modo === 'total'
+      ? `${hay} → ${nuevaCantidad}`
+      : `${hay} ${signo} ${sumaPendiente.cantidad} = ${nuevaCantidad}`
+    const huboEdicion = Object.keys(cambios).length > 1
+    toast.success(huboEdicion ? 'Cantidad y datos guardados' : 'Cantidad actualizada', {
+      description: `${cambios.nombre || fila.nombre || fila.codigo_barras}: ${cuenta}`,
+    })
     setSumaPendiente(null)
     setTimeout(() => inputManualRef.current?.focus(), 50) // listo para escanear el siguiente
   }
@@ -319,7 +396,10 @@ export default function ConteoInventario() {
     // Seguridad extra: si mientras tanto ese código ya quedó en la tabla, no se duplica; se pasa a "sumar".
     const yaEsta = formActual.codigo_barras && items.find((i) => i.codigo_barras === formActual.codigo_barras)
     if (yaEsta) {
-      setSumaPendiente({ itemId: yaEsta.id, cantidad: Math.max(1, Number(formActual.cantidad) || 1), nota: '' })
+      {
+        const c = Math.max(1, Number(formActual.cantidad) || 1)
+        setSumaPendiente({ itemId: yaEsta.id, cantidad: c, cantidadInicial: c, modo: 'sumar', edit: null, nota: '' })
+      }
       setMostrarFormulario(false)
       setFormActual(null)
       return
@@ -391,7 +471,9 @@ export default function ConteoInventario() {
 
     const campo = esCategoria ? 'categoria_id' : 'proveedor_id'
     const destino = modalNuevo.destino
-    if (destino === 'form') {
+    if (destino === 'suma') {
+      cambiarCampoEdicionSuma(campo, registro.id)
+    } else if (destino === 'form') {
       actualizarCampoForm(campo, registro.id)
     } else if (destino === 'masivo') {
       if (esCategoria) setMasivoCategoria(registro.id)
@@ -569,6 +651,8 @@ export default function ConteoInventario() {
     proveedores.forEach((p) => { m[p.id] = p.nombre })
     return m
   }, [proveedores])
+  const firmaFiltros = `${busquedaDiferida}|${soloRepetidos}|${soloSinFoto}|${soloSinCategoria}`
+  const filasMovilVisibles = limiteMovil.firma === firmaFiltros ? limiteMovil.n : 50
   const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos || soloSinFoto || soloSinCategoria
   const itemsVisibles = hayFiltroFilas
     ? items.filter((i) => {
@@ -740,6 +824,12 @@ export default function ConteoInventario() {
       await supabase.from('producto_proveedores').insert({ producto_id: nuevoProd.id, proveedor_id: item.proveedor_id })
     }
     return { estado: 'creado', productoId: nuevoProd.id }
+  }
+
+  function sumarCantidadFila(item, delta) {
+    const nueva = Math.max(0, (parseFloat(item.cantidad) || 0) + delta)
+    actualizarCampoLocal(item.id, 'cantidad', nueva)
+    guardarCampo(item.id, 'cantidad', nueva)
   }
 
   // Botón al final de cada fila: manda SOLO ese producto al inventario (el conteo sigue abierto).
@@ -1043,6 +1133,202 @@ export default function ConteoInventario() {
         </div>
       )}
 
+      {pantallaChica ? (
+        <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          {hayFiltroFilas && itemsVisibles.length === 0 && (
+            <p className="text-sm text-neutral-400 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
+          )}
+          {itemsVisibles.slice(0, filasMovilVisibles).map((i) => {
+            const codigoDup = i.codigo_barras && codigosDuplicados.has(i.codigo_barras)
+            const nombreDup = i.nombre && nombresDuplicados.has(normalizar(i.nombre))
+            const filaConAlerta = codigoDup || nombreDup
+            const abierta = filaAbierta === i.id
+            const campo = 'w-full text-sm border border-neutral-200 rounded-md px-2.5 py-2 bg-white'
+            return (
+              <div
+                key={i.id}
+                onFocusCapture={() => setFilaEditando(i.id)}
+                onBlurCapture={() => setFilaEditando((f) => (f === i.id ? null : f))}
+                className={`border-b border-neutral-100 last:border-b-0 ${filaConAlerta ? 'bg-tertiary-50/50' : ''} ${abierta ? 'bg-neutral-50' : ''}`}
+              >
+                {/* Fila plegada: solo foto, nombre completo y botón "Más" */}
+                <div className="flex items-start gap-3 p-3">
+                  <button
+                    type="button"
+                    onClick={() => abrirSubidaFotoFila(i.id)}
+                    className="w-14 h-14 rounded-lg bg-neutral-100 overflow-hidden flex items-center justify-center shrink-0"
+                    aria-label="Tomar o cambiar foto"
+                  >
+                    {subiendoFotoFila === i.id ? (
+                      <Loader2 size={18} className="animate-spin text-neutral-400" />
+                    ) : i.imagen_url ? (
+                      <img referrerPolicy="no-referrer" src={i.imagen_url} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <ImagePlus size={18} className="text-neutral-300" />
+                    )}
+                  </button>
+
+                  <button type="button" onClick={() => setFilaAbierta(abierta ? null : i.id)} className="flex-1 min-w-0 text-left">
+                    <p className="text-[15px] font-semibold text-neutral-900 leading-snug break-words">
+                      {i.nombre || <span className="text-neutral-400 font-normal">Sin nombre</span>}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-neutral-500">
+                      <span className="font-bold text-neutral-700">× {i.cantidad ?? 0}</span>
+                      {filaConAlerta && <span className="text-tertiary-500 font-semibold">Repetido</span>}
+                      {enviadosIds.has(i.id) && <span className="text-primary-700 font-semibold">✓ Enviado</span>}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilaAbierta(abierta ? null : i.id)}
+                    aria-expanded={abierta}
+                    className="shrink-0 h-9 pl-2.5 pr-2 rounded-md border border-neutral-300 bg-white text-xs font-semibold text-neutral-700 flex items-center gap-0.5"
+                  >
+                    {abierta ? 'Menos' : 'Más'}
+                    {abierta ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+                </div>
+
+                {/* Fila desplegada: todo lo demás */}
+                {abierta && (
+                  <div className="px-3 pb-3 grid grid-cols-2 gap-2.5">
+                    <div className="col-span-2">
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Nombre</label>
+                      <input
+                        value={i.nombre || ''}
+                        onChange={(e) => actualizarCampoLocal(i.id, 'nombre', e.target.value)}
+                        onBlur={(e) => guardarCampo(i.id, 'nombre', e.target.value)}
+                        className={`${campo} ${nombreDup ? 'border-tertiary-400' : ''}`}
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Código de barras</label>
+                      <input
+                        inputMode="numeric"
+                        value={i.codigo_barras || ''}
+                        onChange={(e) => actualizarCampoLocal(i.id, 'codigo_barras', e.target.value)}
+                        onBlur={(e) => guardarCampo(i.id, 'codigo_barras', e.target.value)}
+                        className={`${campo} font-mono ${codigoDup ? 'border-tertiary-400' : ''}`}
+                      />
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Cantidad</label>
+                      <div className="flex items-center h-12 border border-neutral-300 rounded-md bg-white overflow-hidden">
+                        <button type="button" onClick={() => sumarCantidadFila(i, -1)} className="w-14 h-full bg-neutral-100 active:bg-neutral-200 flex items-center justify-center">
+                          <Minus size={18} />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={i.cantidad ?? ''}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => actualizarCampoLocal(i.id, 'cantidad', e.target.value)}
+                          onBlur={(e) => guardarCampo(i.id, 'cantidad', parseFloat(e.target.value) || 0)}
+                          className="flex-1 min-w-0 w-full text-center text-xl font-bold outline-none bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <button type="button" onClick={() => sumarCantidadFila(i, 1)} className="w-14 h-full bg-neutral-100 active:bg-neutral-200 flex items-center justify-center">
+                          <Plus size={18} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Categoría</label>
+                      <select
+                        value={i.categoria_id || ''}
+                        onChange={(e) => {
+                          if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: i.id }); return }
+                          actualizarCampoLocal(i.id, 'categoria_id', e.target.value || null)
+                          guardarCampo(i.id, 'categoria_id', e.target.value || null)
+                        }}
+                        className={campo}
+                      >
+                        <option value="">— Sin categoría —</option>
+                        {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                        <option value="__nuevo__">+ Crear nueva…</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Proveedor</label>
+                      <select
+                        value={i.proveedor_id || ''}
+                        onChange={(e) => {
+                          if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: i.id }); return }
+                          actualizarCampoLocal(i.id, 'proveedor_id', e.target.value || null)
+                          guardarCampo(i.id, 'proveedor_id', e.target.value || null)
+                        }}
+                        className={campo}
+                      >
+                        <option value="">—</option>
+                        {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                        <option value="__nuevo__">+ Crear nuevo…</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Precio compra</label>
+                      <input
+                        type="number" step="0.01" inputMode="decimal"
+                        value={i.precio_compra ?? ''}
+                        onChange={(e) => actualizarCampoLocal(i.id, 'precio_compra', e.target.value)}
+                        onBlur={(e) => guardarCampo(i.id, 'precio_compra', parseFloat(e.target.value) || null)}
+                        className={campo}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Precio venta</label>
+                      <input
+                        type="number" step="0.01" inputMode="decimal"
+                        value={i.precio_venta ?? ''}
+                        onChange={(e) => actualizarCampoLocal(i.id, 'precio_venta', e.target.value)}
+                        onBlur={(e) => guardarCampo(i.id, 'precio_venta', parseFloat(e.target.value) || null)}
+                        className={campo}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => enviarFila(i.id)}
+                      disabled={enviandoFilaId === i.id}
+                      className={`h-11 rounded-md border text-sm font-semibold flex items-center justify-center gap-1.5 ${
+                        enviadosIds.has(i.id) ? 'bg-primary-100 border-primary-400 text-primary-800' : 'bg-neutral-900 border-neutral-900 text-white'
+                      }`}
+                    >
+                      {enviandoFilaId === i.id ? <Loader2 size={15} className="animate-spin" /> : enviadosIds.has(i.id) ? <Check size={15} strokeWidth={3} /> : <Send size={15} />}
+                      {enviadosIds.has(i.id) ? 'Enviado' : 'Enviar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { if (window.confirm(`¿Quitar «${i.nombre || 'esta fila'}» del conteo?`)) { eliminarFila(i.id); setFilaAbierta(null) } }}
+                      className="h-11 rounded-md border border-neutral-200 bg-white text-sm font-semibold text-tertiary-500 flex items-center justify-center gap-1.5"
+                    >
+                      <Trash2 size={15} /> Quitar fila
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          {itemsVisibles.length > filasMovilVisibles && (
+            <button
+              type="button"
+              onClick={() => setLimiteMovil({ firma: firmaFiltros, n: filasMovilVisibles + 50 })}
+              className="w-full text-sm font-semibold text-neutral-700 py-3 border-t border-neutral-100 bg-neutral-50"
+            >
+              Ver {Math.min(50, itemsVisibles.length - filasMovilVisibles)} más ({filasMovilVisibles} de {itemsVisibles.length})
+            </button>
+          )}
+          <button
+            onClick={agregarFilaVacia}
+            className="w-full text-xs text-neutral-400 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
+          >
+            + Agregar fila en blanco
+          </button>
+        </div>
+      ) : (
       <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -1195,6 +1481,7 @@ export default function ConteoInventario() {
           + Agregar fila en blanco
         </button>
       </div>
+      )}
 
       {/* CREAR CATEGORÍA / PROVEEDOR NUEVO */}
       <Dialog open={!!modalNuevo} onOpenChange={(a) => { if (!a) { setModalNuevo(null); setNombreNuevo('') } }}>
@@ -1297,8 +1584,11 @@ export default function ConteoInventario() {
               const fila = items.find((i) => i.id === sumaPendiente.itemId)
               if (!fila) return null
               const hay = Number(fila.cantidad || 0)
+              const resultado = resultadoSuma(hay, sumaPendiente)
+              const modo = sumaPendiente.modo
+              const campoE = 'w-full text-sm border border-neutral-200 rounded-md px-2.5 py-2 bg-white'
               return (
-                <div className="grid gap-4 mt-1">
+                <div className="grid gap-4 mt-1 max-h-[75vh] overflow-y-auto pr-0.5">
                   <div className="flex items-center gap-3">
                     <div className="w-14 h-14 rounded-md overflow-hidden bg-neutral-100 flex items-center justify-center shrink-0">
                       {fila.imagen_url ? (
@@ -1308,7 +1598,7 @@ export default function ConteoInventario() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-semibold text-neutral-900 leading-tight">{fila.nombre || 'Sin nombre'}</p>
+                      <p className="font-semibold text-neutral-900 leading-tight break-words">{fila.nombre || 'Sin nombre'}</p>
                       <p className="text-xs font-mono text-neutral-500">{fila.codigo_barras}</p>
                     </div>
                   </div>
@@ -1318,8 +1608,25 @@ export default function ConteoInventario() {
                     {sumaPendiente.nota && <p className="text-xs text-neutral-500 mt-0.5">{sumaPendiente.nota}</p>}
                   </div>
 
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[['sumar', 'Sumar'], ['restar', 'Restar'], ['total', 'Corregir total']].map(([m, etiqueta]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => cambiarModoSuma(m)}
+                        className={`h-9 rounded-md text-sm font-semibold border ${
+                          modo === m ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {etiqueta}
+                      </button>
+                    ))}
+                  </div>
+
                   <div>
-                    <label className="block text-xs font-medium text-neutral-500 mb-1">¿Cuántos más agregar?</label>
+                    <label className="block text-xs font-medium text-neutral-500 mb-1">
+                      {modo === 'sumar' ? '¿Cuántos más agregar?' : modo === 'restar' ? '¿Cuántos quitar?' : 'Cantidad total correcta'}
+                    </label>
                     <div className="flex items-center h-12 border border-neutral-300 rounded-md bg-white overflow-hidden">
                       <button
                         type="button"
@@ -1330,7 +1637,7 @@ export default function ConteoInventario() {
                       </button>
                       <input
                         type="number"
-                        min={1}
+                        min={modo === 'total' ? 0 : 1}
                         autoFocus
                         onFocus={(e) => e.target.select()}
                         value={sumaPendiente.cantidad}
@@ -1346,32 +1653,94 @@ export default function ConteoInventario() {
                         <Plus size={16} />
                       </button>
                     </div>
-                    <div className="flex gap-1.5 mt-2">
-                      {[1, 5, 10, 12, 24].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => cambiarCantidadSuma(n)}
-                          className={`flex-1 h-8 rounded-md text-sm font-semibold border ${
-                            sumaPendiente.cantidad === n ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
+                    {modo !== 'total' && (
+                      <div className="flex gap-1.5 mt-2">
+                        {[1, 5, 10, 12, 24].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => cambiarCantidadSuma(n)}
+                            className={`flex-1 h-8 rounded-md text-sm font-semibold border ${
+                              sumaPendiente.cantidad === n ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-center text-base text-neutral-700">
-                    {hay} + <span className="font-bold">{sumaPendiente.cantidad}</span> = <span className="text-2xl font-extrabold text-neutral-900">{hay + Number(sumaPendiente.cantidad || 0)}</span>
+                    {modo === 'total' ? (
+                      <>{hay} → </>
+                    ) : (
+                      <>{hay} {modo === 'restar' ? '−' : '+'} <span className="font-bold">{sumaPendiente.cantidad}</span> = </>
+                    )}
+                    <span className="text-2xl font-extrabold text-neutral-900">{resultado}</span>
                   </p>
+                  {modo === 'restar' && sumaPendiente.cantidad > hay && (
+                    <p className="text-center text-xs text-tertiary-500 -mt-2">Quitas más de lo que hay: la cantidad se queda en 0.</p>
+                  )}
+
+                  {/* Editar los datos del producto sin salir del escaneo */}
+                  {!sumaPendiente.edit ? (
+                    <button type="button" onClick={abrirEdicionSuma} className="text-sm font-semibold text-neutral-700 underline underline-offset-2">
+                      Editar datos del producto
+                    </button>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5 rounded-md border border-neutral-200 p-3 bg-neutral-50">
+                      <div className="col-span-2">
+                        <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Nombre</label>
+                        <input value={sumaPendiente.edit.nombre} onChange={(e) => cambiarCampoEdicionSuma('nombre', e.target.value)} className={campoE} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Categoría</label>
+                        <select
+                          value={sumaPendiente.edit.categoria_id}
+                          onChange={(e) => {
+                            if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'suma' }); return }
+                            cambiarCampoEdicionSuma('categoria_id', e.target.value)
+                          }}
+                          className={campoE}
+                        >
+                          <option value="">— Sin categoría —</option>
+                          {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                          <option value="__nuevo__">+ Crear nueva…</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Proveedor</label>
+                        <select
+                          value={sumaPendiente.edit.proveedor_id}
+                          onChange={(e) => {
+                            if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: 'suma' }); return }
+                            cambiarCampoEdicionSuma('proveedor_id', e.target.value)
+                          }}
+                          className={campoE}
+                        >
+                          <option value="">—</option>
+                          {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                          <option value="__nuevo__">+ Crear nuevo…</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Precio compra</label>
+                        <input type="number" step="0.01" inputMode="decimal" value={sumaPendiente.edit.precio_compra} onChange={(e) => cambiarCampoEdicionSuma('precio_compra', e.target.value)} className={campoE} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Precio venta</label>
+                        <input type="number" step="0.01" inputMode="decimal" value={sumaPendiente.edit.precio_venta} onChange={(e) => cambiarCampoEdicionSuma('precio_venta', e.target.value)} className={campoE} />
+                      </div>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2">
                     <Button type="button" variant="outline" onClick={() => setSumaPendiente(null)} className="border-neutral-200">
                       Cancelar
                     </Button>
                     <Button type="button" onClick={confirmarSuma} disabled={guardandoSuma} className="bg-neutral-900 hover:bg-neutral-800">
-                      {guardandoSuma ? 'Guardando...' : 'Sumar'}
+                      {guardandoSuma ? 'Guardando...' : sumaPendiente.edit ? 'Guardar' : modo === 'sumar' ? 'Sumar' : modo === 'restar' ? 'Restar' : 'Corregir'}
                     </Button>
                   </div>
                 </div>
