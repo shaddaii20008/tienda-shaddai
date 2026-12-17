@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { useConfirmar } from '@/components/ConfirmDialog'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
@@ -44,6 +46,7 @@ const GRUPOS = [
 ]
 
 export default function Automatizaciones() {
+  const confirmarAccion = useConfirmar()
   const [preferencias, setPreferencias] = useState({})
   const [cargando, setCargando] = useState(true)
   const [misRecordatorios, setMisRecordatorios] = useState([])
@@ -123,7 +126,7 @@ export default function Automatizaciones() {
   }
 
   async function eliminarRecordatorio(id, titulo) {
-    const confirmar = window.confirm(`¿Eliminar el recordatorio "${titulo}"?`)
+    const confirmar = await confirmarAccion(`¿Eliminar el recordatorio "${titulo}"?`)
     if (!confirmar) return
 
     const { error } = await supabase.from('recordatorios_personalizados').update({ activo: false }).eq('id', id)
@@ -137,7 +140,7 @@ export default function Automatizaciones() {
 
   return (
     <div className="w-full">
-      <h1 className="text-2xl font-bold text-neutral-900 mb-1">Automatizaciones</h1>
+      <h1 className="titulo-pagina mb-1">Automatizaciones</h1>
       <p className="text-sm text-neutral-500 mb-5">Configura qué notificaciones quieres recibir</p>
 
       {cargando ? (
@@ -146,8 +149,8 @@ export default function Automatizaciones() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {GRUPOS.map((g) => (
-            <div key={g.grupo} className="bg-white rounded-2xl border border-neutral-200 overflow-hidden h-fit">
-              <p className="text-xs font-semibold text-neutral-400 uppercase px-5 pt-4 pb-2">{g.grupo}</p>
+            <div key={g.grupo} className="tarjeta overflow-hidden h-fit">
+              <p className="text-xs font-semibold text-neutral-500 uppercase px-5 pt-4 pb-2">{g.grupo}</p>
               <div className="divide-y divide-neutral-100">
                 {g.tipos.map((t) => {
                   const Icon = t.icon
@@ -155,11 +158,11 @@ export default function Automatizaciones() {
                   return (
                     <div key={t.tipo} className="flex items-center gap-3 px-5 py-3.5">
                       <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${activo ? 'bg-primary-50' : 'bg-neutral-100'}`}>
-                        <Icon size={16} className={activo ? 'text-primary-600' : 'text-neutral-400'} />
+                        <Icon size={16} className={activo ? 'text-primary-600' : 'text-neutral-500'} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-neutral-800">{t.label}</p>
-                        <p className="text-xs text-neutral-400">{t.descripcion}</p>
+                        <p className="text-xs text-neutral-500">{t.descripcion}</p>
                       </div>
                       <button
                         onClick={() => alternarPreferencia(t.tipo)}
@@ -180,28 +183,28 @@ export default function Automatizaciones() {
           </div>
 
           {/* MIS RECORDATORIOS PERSONALIZADOS */}
-          <div className="bg-white rounded-2xl border border-neutral-200 p-5">
+          <div className="tarjeta p-5">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold text-neutral-400 uppercase">Mis recordatorios personalizados</p>
+              <p className="text-xs font-semibold text-neutral-500 uppercase">Mis recordatorios personalizados</p>
               <Button onClick={() => setModalAbierto(true)} size="sm" variant="outline">
                 <Plus size={14} className="mr-1" /> Nuevo
               </Button>
             </div>
 
             {misRecordatorios.length === 0 ? (
-              <p className="text-sm text-neutral-400">No tienes recordatorios personalizados.</p>
+              <p className="text-sm text-neutral-500">No tienes recordatorios personalizados.</p>
             ) : (
               <div className="space-y-2">
                 {misRecordatorios.map((r) => (
-                  <div key={r.id} className="flex items-center gap-3 border border-neutral-100 rounded-xl p-3">
-                    <CalendarClock size={16} className="text-neutral-400 shrink-0" />
+                  <div key={r.id} className="flex items-center gap-3 border border-neutral-100 rounded-card p-3">
+                    <CalendarClock size={16} className="text-neutral-500 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-neutral-800 truncate">{r.titulo}</p>
-                      {r.descripcion && <p className="text-xs text-neutral-400 truncate">{r.descripcion}</p>}
+                      {r.descripcion && <p className="text-xs text-neutral-500 truncate">{r.descripcion}</p>}
                     </div>
                     <button
                       onClick={() => eliminarRecordatorio(r.id, r.titulo)}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-300 hover:text-tertiary-500"
+                      className="icon-btn icon-btn-danger"
                     >
                       <Trash2 size={14} />
                     </button>
@@ -215,7 +218,7 @@ export default function Automatizaciones() {
 
       {/* MODAL NUEVO RECORDATORIO */}
       <Dialog open={modalAbierto} onOpenChange={setModalAbierto}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Nuevo recordatorio</DialogTitle>
           </DialogHeader>
@@ -231,15 +234,15 @@ export default function Automatizaciones() {
               value={form.descripcion}
               onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
             />
-            <select
+            <Select
               value={form.tipo}
               onChange={(e) => setForm({ ...form, tipo: e.target.value })}
-              className="border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+              className="border py-2 text-neutral-700"
             >
               <option value="una_vez">Una sola vez</option>
               <option value="semanal">Cada semana</option>
               <option value="mensual">Cada mes</option>
-            </select>
+            </Select>
 
             {form.tipo === 'una_vez' && (
               <Input
@@ -249,26 +252,26 @@ export default function Automatizaciones() {
               />
             )}
             {form.tipo === 'semanal' && (
-              <select
+              <Select
                 value={form.dia_semana}
                 onChange={(e) => setForm({ ...form, dia_semana: e.target.value })}
-                className="border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                className="border py-2 text-neutral-700"
               >
                 {DIAS_SEMANA.map((d, i) => <option key={i} value={i}>{d}</option>)}
-              </select>
+              </Select>
             )}
             {form.tipo === 'mensual' && (
-              <select
+              <Select
                 value={form.dia_mes}
                 onChange={(e) => setForm({ ...form, dia_mes: e.target.value })}
-                className="border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                className="border py-2 text-neutral-700"
               >
                 {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>Día {d}</option>)}
-              </select>
+              </Select>
             )}
 
             <DialogFooter className="mt-2">
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : 'Crear recordatorio'}
               </Button>
             </DialogFooter>

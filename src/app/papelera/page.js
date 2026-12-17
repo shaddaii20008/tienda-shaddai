@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { Package, Tag, ClipboardList, Ban, RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconoCategoria } from '@/lib/categoriaIconos'
+import { useConfirmar } from '@/components/ConfirmDialog'
 
 const PESTANAS = [
   { id: 'productos', label: 'Productos', icon: Package },
@@ -15,6 +16,7 @@ const PESTANAS = [
 ]
 
 export default function Papelera() {
+  const confirmarAccion = useConfirmar()
   const [pestana, setPestana] = useState('productos')
   const [cargando, setCargando] = useState(true)
   const [productos, setProductos] = useState([])
@@ -57,7 +59,7 @@ export default function Papelera() {
   }
 
   async function eliminarProductoDefinitivo(id, nombre) {
-    const confirmar = window.confirm(`¿Eliminar "${nombre}" para siempre? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar "${nombre}" para siempre? Esto no se puede deshacer.`)
     if (!confirmar) return
     const { error } = await supabase.from('productos').delete().eq('id', id)
     if (error) {
@@ -79,7 +81,7 @@ export default function Papelera() {
   }
 
   async function eliminarCategoriaDefinitivo(id, nombre) {
-    const confirmar = window.confirm(`¿Eliminar "${nombre}" para siempre? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar "${nombre}" para siempre? Esto no se puede deshacer.`)
     if (!confirmar) return
     const { error } = await supabase.from('categorias').delete().eq('id', id)
     if (error) {
@@ -101,7 +103,7 @@ export default function Papelera() {
   }
 
   async function eliminarConteoDefinitivo(id, nombre) {
-    const confirmar = window.confirm(`¿Eliminar el conteo "${nombre}" para siempre? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar el conteo "${nombre}" para siempre? Esto no se puede deshacer.`)
     if (!confirmar) return
     await supabase.from('conteo_inventario_items').delete().eq('conteo_id', id)
     const { error } = await supabase.from('conteos_inventario').delete().eq('id', id)
@@ -115,7 +117,7 @@ export default function Papelera() {
 
   async function vaciarProductos() {
     if (productos.length === 0) return
-    const confirmar = window.confirm(`¿Eliminar los ${productos.length} producto(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar los ${productos.length} producto(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
     if (!confirmar) return
     const { error } = await supabase.from('productos').delete().eq('activo', false)
     if (error) {
@@ -128,7 +130,7 @@ export default function Papelera() {
 
   async function vaciarCategorias() {
     if (categorias.length === 0) return
-    const confirmar = window.confirm(`¿Eliminar las ${categorias.length} categoría(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar las ${categorias.length} categoría(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
     if (!confirmar) return
     const { error } = await supabase.from('categorias').delete().not('eliminado_en', 'is', null)
     if (error) {
@@ -141,7 +143,7 @@ export default function Papelera() {
 
   async function vaciarConteos() {
     if (conteos.length === 0) return
-    const confirmar = window.confirm(`¿Eliminar los ${conteos.length} conteo(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
+    const confirmar = await confirmarAccion(`¿Eliminar los ${conteos.length} conteo(s) de la papelera PARA SIEMPRE? Esto no se puede deshacer.`)
     if (!confirmar) return
     const idsAEliminar = conteos.map((c) => c.id)
     await supabase.from('conteo_inventario_items').delete().in('conteo_id', idsAEliminar)
@@ -161,13 +163,12 @@ export default function Papelera() {
   return (
     <div className="w-full">
       <div className="flex items-center justify-between mb-1">
-        <h1 className="text-2xl font-bold text-neutral-900">Papelera</h1>
+        <h1 className="titulo-pagina">Papelera</h1>
         {funcionVaciarActual && cantidadPestanaActual > 0 && (
           <Button
             onClick={funcionVaciarActual}
-            variant="outline"
+            variant="danger"
             size="sm"
-            className="border-tertiary-200 text-tertiary-600 hover:bg-tertiary-50"
           >
             <Trash2 size={14} className="mr-1.5" /> Vaciar {conteoActual?.label.toLowerCase()}
           </Button>
@@ -183,9 +184,7 @@ export default function Papelera() {
             <button
               key={p.id}
               onClick={() => setPestana(p.id)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                pestana === p.id ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-500 border border-neutral-200'
-              }`}
+              className={`chip ${pestana === p.id ? 'chip-on' : 'chip-off'}`}
             >
               <Icon size={14} /> {p.label}
               {cantidad > 0 && (
@@ -199,17 +198,17 @@ export default function Papelera() {
       {cargando ? (
         <p className="text-sm text-neutral-500">Cargando...</p>
       ) : (
-        <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+        <div className="tarjeta overflow-hidden">
           {pestana === 'productos' && (
             productos.length === 0 ? (
-              <p className="text-sm text-neutral-400 text-center py-10">La papelera de productos está vacía.</p>
+              <p className="text-sm text-neutral-500 text-center py-10">La papelera de productos está vacía.</p>
             ) : (
               <div className="divide-y divide-neutral-100">
                 {productos.map((p) => (
                   <div key={p.id} className="flex items-center justify-between px-5 py-3.5">
                     <div>
                       <p className="text-sm font-medium text-neutral-800">{p.nombre}</p>
-                      <p className="text-xs text-neutral-400">Q{Number(p.precio_venta).toFixed(2)} · Stock: {p.stock}</p>
+                      <p className="text-xs text-neutral-500">Q{Number(p.precio_venta).toFixed(2)} · Stock: {p.stock}</p>
                     </div>
                     <div className="flex gap-1.5">
                       <Button onClick={() => restaurarProducto(p.id)} variant="outline" size="sm">
@@ -217,7 +216,7 @@ export default function Papelera() {
                       </Button>
                       <button
                         onClick={() => eliminarProductoDefinitivo(p.id, p.nombre)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                        className="icon-btn icon-btn-danger"
                         title="Eliminar para siempre"
                       >
                         <Trash2 size={15} />
@@ -231,13 +230,13 @@ export default function Papelera() {
 
           {pestana === 'categorias' && (
             categorias.length === 0 ? (
-              <p className="text-sm text-neutral-400 text-center py-10">La papelera de categorías está vacía.</p>
+              <p className="text-sm text-neutral-500 text-center py-10">La papelera de categorías está vacía.</p>
             ) : (
               <div className="divide-y divide-neutral-100">
                 {categorias.map((c) => (
                   <div key={c.id} className="flex items-center justify-between px-5 py-3.5">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${c.color || '#A8E63D'}20` }}>
+                      <div className="w-8 h-8 rounded-control flex items-center justify-center" style={{ backgroundColor: `${c.color || '#A8E63D'}20` }}>
                         <IconoCategoria nombre={c.icono} size={15} style={{ color: c.color || '#A8E63D' }} />
                       </div>
                       <p className="text-sm font-medium text-neutral-800">{c.nombre}</p>
@@ -248,7 +247,7 @@ export default function Papelera() {
                       </Button>
                       <button
                         onClick={() => eliminarCategoriaDefinitivo(c.id, c.nombre)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                        className="icon-btn icon-btn-danger"
                         title="Eliminar para siempre"
                       >
                         <Trash2 size={15} />
@@ -262,14 +261,14 @@ export default function Papelera() {
 
           {pestana === 'conteos' && (
             conteos.length === 0 ? (
-              <p className="text-sm text-neutral-400 text-center py-10">La papelera de conteos está vacía.</p>
+              <p className="text-sm text-neutral-500 text-center py-10">La papelera de conteos está vacía.</p>
             ) : (
               <div className="divide-y divide-neutral-100">
                 {conteos.map((c) => (
                   <div key={c.id} className="flex items-center justify-between px-5 py-3.5">
                     <div>
                       <p className="text-sm font-medium text-neutral-800">{c.nombre}</p>
-                      <p className="text-xs text-neutral-400">Eliminado: {new Date(c.eliminado_en).toLocaleDateString('es-GT')}</p>
+                      <p className="text-xs text-neutral-500">Eliminado: {new Date(c.eliminado_en).toLocaleDateString('es-GT')}</p>
                     </div>
                     <div className="flex gap-1.5">
                       <Button onClick={() => restaurarConteo(c.id)} variant="outline" size="sm">
@@ -277,7 +276,7 @@ export default function Papelera() {
                       </Button>
                       <button
                         onClick={() => eliminarConteoDefinitivo(c.id, c.nombre)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                        className="icon-btn icon-btn-danger"
                         title="Eliminar para siempre"
                       >
                         <Trash2 size={15} />
@@ -291,14 +290,14 @@ export default function Papelera() {
 
           {pestana === 'ventas' && (
             ventas.length === 0 ? (
-              <p className="text-sm text-neutral-400 text-center py-10">No hay ventas anuladas.</p>
+              <p className="text-sm text-neutral-500 text-center py-10">No hay ventas anuladas.</p>
             ) : (
               <div className="divide-y divide-neutral-100">
                 {ventas.map((v) => (
                   <div key={v.detalle_id} className="flex items-center justify-between px-5 py-3.5">
                     <div>
                       <p className="text-sm font-medium text-neutral-800">{v.producto_nombre}</p>
-                      <p className="text-xs text-neutral-400">
+                      <p className="text-xs text-neutral-500">
                         {new Date(v.fecha).toLocaleDateString('es-GT')} · Q{Number(v.subtotal).toFixed(2)}
                       </p>
                     </div>
@@ -312,7 +311,7 @@ export default function Papelera() {
       )}
 
       {pestana === 'ventas' && ventas.length > 0 && (
-        <p className="text-xs text-neutral-400 mt-3">
+        <p className="text-xs text-neutral-500 mt-3">
           Las ventas anuladas no se pueden "restaurar" — esto es solo un historial de consulta. Se anulan desde Reportes.
         </p>
       )}

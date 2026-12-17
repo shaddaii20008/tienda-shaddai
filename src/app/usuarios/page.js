@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Pencil, ShieldCheck, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useConfirmar } from '@/components/ConfirmDialog'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
@@ -34,6 +35,7 @@ function formVacio() {
 }
 
 export default function Usuarios() {
+  const confirmarAccion = useConfirmar()
   const [usuarios, setUsuarios] = useState([])
   const [cargando, setCargando] = useState(true)
 
@@ -126,7 +128,7 @@ export default function Usuarios() {
   }
 
   async function eliminar(u) {
-    const confirmar = window.confirm(`¿Eliminar el acceso de "${u.nombre}"? No podrá volver a iniciar sesión.`)
+    const confirmar = await confirmarAccion(`¿Eliminar el acceso de "${u.nombre}"? No podrá volver a iniciar sesión.`)
     if (!confirmar) return
 
     try {
@@ -174,10 +176,10 @@ export default function Usuarios() {
     <div className="w-full">
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Usuarios</h1>
-          <p className="text-sm text-neutral-500 mt-1">Quién puede entrar al sistema y qué puede ver</p>
+          <h1 className="titulo-pagina">Usuarios</h1>
+          <p className="subtitulo-pagina">Quién puede entrar al sistema y qué puede ver</p>
         </div>
-        <Button onClick={abrirNuevo} className="bg-neutral-900 text-white">
+        <Button onClick={abrirNuevo}>
           <Plus size={16} className="mr-1" /> Nuevo usuario
         </Button>
       </div>
@@ -187,7 +189,7 @@ export default function Usuarios() {
       ) : (
         <div className="space-y-3">
           {usuarios.map((u) => (
-            <div key={u.id} className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5 flex items-center justify-between flex-wrap gap-3">
+            <div key={u.id} className="tarjeta p-5 flex items-center justify-between flex-wrap gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-semibold text-neutral-800">{u.nombre}</p>
@@ -197,7 +199,7 @@ export default function Usuarios() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-neutral-400">{u.email}</p>
+                <p className="text-xs text-neutral-500">{u.email}</p>
                 <div className="flex flex-wrap gap-1 mt-1.5">
                   {MODULOS.filter((m) => u.permisos?.[m.clave]).map((m) => (
                     <span key={m.clave} className="text-[10px] bg-neutral-100 text-neutral-500 rounded-full px-2 py-0.5">
@@ -209,15 +211,15 @@ export default function Usuarios() {
               <div className="flex gap-1">
                 <button
                   onClick={() => { setModalPassword(u); setNuevaPassword('') }}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-neutral-500 hover:bg-white/70"
+                  className="w-8 h-8 rounded-control flex items-center justify-center text-neutral-500 hover:bg-white"
                   title="Nueva contraseña"
                 >
                   <KeyRound size={14} />
                 </button>
-                <button onClick={() => abrirEditar(u)} className="w-8 h-8 rounded-md flex items-center justify-center text-neutral-500 hover:bg-white/70" title="Editar permisos">
+                <button onClick={() => abrirEditar(u)} className="w-8 h-8 rounded-control flex items-center justify-center text-neutral-500 hover:bg-white" title="Editar permisos">
                   <Pencil size={14} />
                 </button>
-                <button onClick={() => eliminar(u)} className="w-8 h-8 rounded-md flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50" title="Eliminar">
+                <button onClick={() => eliminar(u)} className="icon-btn icon-btn-danger" title="Eliminar">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -227,7 +229,7 @@ export default function Usuarios() {
       )}
 
       <Dialog open={modalAbierto} onOpenChange={setModalAbierto}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader><DialogTitle>{editandoId ? 'Editar usuario' : 'Nuevo usuario'}</DialogTitle></DialogHeader>
           <form onSubmit={guardar} className="grid gap-3 mt-2">
             <Input placeholder="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} required />
@@ -246,7 +248,7 @@ export default function Usuarios() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               {MODULOS.map((m) => (
-                <label key={m.clave} className="flex items-center gap-2 text-sm text-neutral-700 bg-neutral-50 rounded-xl px-3 py-2">
+                <label key={m.clave} className="flex items-center gap-2 text-sm text-neutral-700 mosaico px-3 py-2">
                   <input type="checkbox" checked={!!form.permisos[m.clave]} onChange={() => alternarPermiso(m.clave)} />
                   {m.label}
                 </label>
@@ -254,7 +256,7 @@ export default function Usuarios() {
             </div>
 
             <DialogFooter>
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 text-white w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : editandoId ? 'Guardar cambios' : 'Crear usuario'}
               </Button>
             </DialogFooter>
@@ -273,9 +275,9 @@ export default function Usuarios() {
               onChange={(e) => setNuevaPassword(e.target.value)}
               autoFocus
             />
-            <p className="text-xs text-neutral-400">Compártesela directamente con {modalPassword?.nombre} para que inicie sesión.</p>
+            <p className="text-xs text-neutral-500">Compártesela directamente con {modalPassword?.nombre} para que inicie sesión.</p>
             <DialogFooter>
-              <Button onClick={guardarNuevaPassword} disabled={guardandoPassword} className="bg-neutral-900 text-white w-full">
+              <Button onClick={guardarNuevaPassword} disabled={guardandoPassword} className="w-full">
                 {guardandoPassword ? 'Guardando...' : 'Guardar nueva contraseña'}
               </Button>
             </DialogFooter>

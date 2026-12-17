@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Send, Sparkles, RotateCcw, Check, Ban, Camera, ShoppingCart, ShoppingBag, Package, Users, ChevronLeft } from 'lucide-react'
+import { Select } from '@/components/ui/select'
 
 const MENU_RAPIDO = [
   {
@@ -114,21 +115,21 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="mt-2 w-full max-w-[92%] bg-white/90 backdrop-blur-sm border border-white/60 rounded-3xl p-4 shadow-ios"
+      className="mt-2 w-full max-w-[92%] tarjeta p-4 shadow-card"
     >
       <p className="text-xs font-semibold text-neutral-700 mb-1">Factura — {vistaPrevia.proveedor}</p>
 
       <div className="mb-3">
         <label className="block text-[10px] font-medium text-neutral-500 mb-1">¿De qué caja sale el pago?</label>
-        <select
+        <Select
           value={caja}
           onChange={(e) => setCaja(e.target.value)}
-          className="w-full text-xs border border-neutral-200 rounded-lg px-2.5 py-1.5 text-neutral-700"
+          className="w-full text-xs border px-2.5 py-1.5 text-neutral-700"
         >
           <option value="azul">Caja Azul</option>
           <option value="ventas">Caja Ventas</option>
           <option value="dividido">Dividir entre ambas</option>
-        </select>
+        </Select>
         {caja === 'dividido' && (
           <input
             type="number"
@@ -136,7 +137,7 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
             placeholder={`¿Cuánto sale de Ventas? (máx Q${totalFactura.toFixed(2)})`}
             value={montoVentas}
             onChange={(e) => setMontoVentas(e.target.value)}
-            className="w-full text-xs border border-neutral-200 rounded-lg px-2.5 py-1.5 mt-1.5"
+            className="w-full text-xs border border-neutral-200 rounded-control px-2.5 py-1.5 mt-1.5"
           />
         )}
       </div>
@@ -147,7 +148,7 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
             <input type="checkbox" checked={it.incluir} onChange={() => alternarIncluir(idx)} className="shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium text-neutral-800 truncate">{it.nombre}</p>
-              <p className="text-[10px] text-neutral-400">
+              <p className="text-[10px] text-neutral-500">
                 {it.existe
                   ? `Stock: ${it.stock_actual} → ${it.stock_actual + it.cantidad} · Compra Q${it.costo_unitario.toFixed(2)}`
                   : `Nuevo · Cant. ${it.cantidad} · Compra Q${it.costo_unitario.toFixed(2)}`}
@@ -162,7 +163,7 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
                   value={it.precio_venta_nueva ?? ''}
                   onChange={(e) => actualizarPrecio(idx, e.target.value)}
                   disabled={!it.incluir}
-                  className="w-full text-xs border border-neutral-200 rounded-lg px-2 py-1"
+                  className="w-full text-xs border border-neutral-200 rounded-control px-2 py-1"
                 />
               </div>
             )}
@@ -180,7 +181,7 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
           whileTap={{ scale: 0.96 }}
           onClick={confirmar}
           disabled={confirmando || itemsIncluidos.length === 0 || (caja === 'dividido' && !montoVentas)}
-          className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-900 text-white rounded-md py-2.5 shadow-ios disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-900 text-white rounded-control py-2.5 shadow-card disabled:opacity-50"
         >
           <Check size={13} /> {confirmando ? 'Aplicando...' : `Confirmar todo (${itemsIncluidos.length})`}
         </motion.button>
@@ -188,7 +189,7 @@ function TarjetaFacturaCompleta({ accionPendiente, onConfirmar, onCancelar, conf
           whileTap={{ scale: 0.96 }}
           onClick={onCancelar}
           disabled={confirmando}
-          className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-100 text-neutral-600 rounded-md py-2.5 hover:bg-neutral-200 disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-100 text-neutral-600 rounded-control py-2.5 hover:bg-neutral-200 disabled:opacity-50"
         >
           <Ban size={13} /> Cancelar
         </motion.button>
@@ -250,7 +251,7 @@ function formatearVistaPrevia(accionPendiente) {
 function IndicadorPensando() {
   return (
     <div className="flex justify-start">
-      <div className="bg-white/80 backdrop-blur-sm rounded-3xl rounded-bl-lg px-4 py-3 flex items-center gap-1.5 shadow-ios">
+      <div className="bg-white rounded-card rounded-bl-lg px-4 py-3 flex items-center gap-1.5 shadow-card">
         {[0, 1, 2].map((i) => (
           <motion.span
             key={i}
@@ -449,19 +450,19 @@ export default function AsistenteIA({ isOpen, onClose }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-neutral-900/20 backdrop-blur-sm z-40"
+            className="fixed inset-0 bg-neutral-900/20 z-40"
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.94, x: 40 }}
             animate={{ opacity: 1, scale: 1, x: 0 }}
             exit={{ opacity: 0, scale: 0.94, x: 40 }}
             transition={{ type: 'spring', bounce: 0.2, duration: 0.4 }}
-            className="fixed right-0 top-0 sm:right-3 sm:top-3 h-dvh sm:h-[calc(100vh-24px)] w-full sm:w-[26rem] glass-strong sm:rounded-3xl shadow-ios-lg z-50 flex flex-col overflow-hidden"
+            className="fixed right-0 top-0 sm:right-3 sm:top-3 h-dvh sm:h-[calc(100vh-24px)] w-full sm:w-[26rem] tarjeta-fuerte !rounded-none sm:!rounded-card !shadow-pop z-50 flex flex-col overflow-hidden"
           >
             {/* HEADER CON DEGRADADO */}
             <div className="bg-neutral-900 px-5 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
+                <div className="w-9 h-9 rounded-control bg-white/20 flex items-center justify-center">
                   <Sparkles size={16} className="text-white" />
                 </div>
                 <div>
@@ -473,7 +474,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                 <motion.button
                   whileTap={{ scale: 0.9 }}
                   onClick={nuevaConversacion}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-white/80 hover:bg-white/15"
+                  className="w-8 h-8 rounded-control flex items-center justify-center text-white/80 hover:bg-white/15"
                   title="Nueva conversación"
                 >
                   <RotateCcw size={15} />
@@ -481,7 +482,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                 <motion.button
                   whileTap={{ scale: 0.9 }}
                   onClick={onClose}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-white/90 hover:bg-white/15"
+                  className="w-8 h-8 rounded-control flex items-center justify-center text-white/90 hover:bg-white/15"
                 >
                   <X size={18} />
                 </motion.button>
@@ -505,14 +506,14 @@ export default function AsistenteIA({ isOpen, onClose }) {
                       <img
                         src={m.previewUrl}
                         alt="Adjunto"
-                        className="max-w-[65%] rounded-2xl mb-1.5 shadow-ios"
+                        className="max-w-[65%] rounded-card mb-1.5 shadow-card"
                       />
                     )}
                     <div
-                      className={`max-w-[85%] px-4 py-2.5 text-sm whitespace-pre-wrap shadow-ios ${
+                      className={`max-w-[85%] px-4 py-2.5 text-sm whitespace-pre-wrap shadow-card ${
                         m.role === 'user'
-                          ? 'bg-neutral-900 text-white rounded-3xl rounded-br-lg'
-                          : 'bg-white/80 backdrop-blur-sm text-neutral-800 rounded-3xl rounded-bl-lg'
+                          ? 'bg-neutral-900 text-white rounded-card rounded-br-lg'
+                          : 'bg-white text-neutral-800 rounded-card rounded-bl-lg'
                       }`}
                     >
                       {renderTexto(m.content)}
@@ -522,7 +523,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                       <motion.div
                         initial={{ opacity: 0, scale: 0.95 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        className="mt-2 w-full max-w-[85%] bg-white/90 backdrop-blur-sm border border-white/60 rounded-3xl p-4 shadow-ios"
+                        className="mt-2 w-full max-w-[85%] tarjeta p-4 shadow-card"
                       >
                         <p className="text-xs font-semibold text-neutral-700 mb-1.5">{vista.titulo}</p>
                         <ul className="text-xs text-neutral-500 space-y-0.5 mb-3">
@@ -533,7 +534,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                             whileTap={{ scale: 0.96 }}
                             onClick={() => confirmarAccion(m.accionPendiente)}
                             disabled={confirmando}
-                            className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-900 text-white rounded-md py-2.5 shadow-ios disabled:opacity-50"
+                            className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-900 text-white rounded-control py-2.5 shadow-card disabled:opacity-50"
                           >
                             <Check size={13} /> {confirmando ? 'Aplicando...' : 'Confirmar'}
                           </motion.button>
@@ -541,7 +542,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                             whileTap={{ scale: 0.96 }}
                             onClick={cancelarAccion}
                             disabled={confirmando}
-                            className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-100 text-neutral-600 rounded-md py-2.5 hover:bg-neutral-200 disabled:opacity-50"
+                            className="flex-1 flex items-center justify-center gap-1 text-xs font-semibold bg-neutral-100 text-neutral-600 rounded-control py-2.5 hover:bg-neutral-200 disabled:opacity-50"
                           >
                             <Ban size={13} /> Cancelar
                           </motion.button>
@@ -566,11 +567,11 @@ export default function AsistenteIA({ isOpen, onClose }) {
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="bg-white/80 backdrop-blur-sm border border-white/60 rounded-3xl p-3.5 shadow-ios"
+                  className="tarjeta p-3.5 shadow-card"
                 >
                   {!temaSeleccionado ? (
                     <>
-                      <p className="text-[11px] font-semibold text-neutral-400 uppercase mb-2 px-1">¿Sobre qué necesitas ayuda?</p>
+                      <p className="text-[11px] font-semibold text-neutral-500 uppercase mb-2 px-1">¿Sobre qué necesitas ayuda?</p>
                       <div className="grid grid-cols-2 gap-2">
                         {MENU_RAPIDO.map((t) => {
                           const Icon = t.icon
@@ -578,7 +579,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                             <button
                               key={t.tema}
                               onClick={() => setTemaSeleccionado(t)}
-                              className="flex flex-col items-start gap-1.5 bg-neutral-50 hover:bg-neutral-100 rounded-2xl px-3 py-2.5 text-left transition-colors"
+                              className="flex flex-col items-start gap-1.5 bg-neutral-50 hover:bg-neutral-100 rounded-card px-3 py-2.5 text-left transition-colors"
                             >
                               <Icon size={16} className="text-primary-600" />
                               <span className="text-xs font-medium text-neutral-700">{t.tema}</span>
@@ -591,7 +592,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                     <>
                       <button
                         onClick={() => setTemaSeleccionado(null)}
-                        className="flex items-center gap-1 text-[11px] font-semibold text-neutral-400 mb-2 px-1"
+                        className="flex items-center gap-1 text-[11px] font-semibold text-neutral-500 mb-2 px-1"
                       >
                         <ChevronLeft size={13} /> {temaSeleccionado.tema}
                       </button>
@@ -600,7 +601,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                           <button
                             key={op.label}
                             onClick={() => manejarOpcionRapida(op)}
-                            className="text-left text-xs font-medium text-neutral-700 bg-neutral-50 hover:bg-neutral-100 rounded-xl px-3.5 py-2.5 transition-colors"
+                            className="text-left text-xs font-medium text-neutral-700 bg-neutral-50 hover:bg-neutral-100 rounded-card px-3.5 py-2.5 transition-colors"
                           >
                             {op.label}
                           </button>
@@ -618,11 +619,11 @@ export default function AsistenteIA({ isOpen, onClose }) {
             {imagenAdjunta && (
               <div className="px-4 pb-2 shrink-0">
                 <div className="relative inline-block">
-                  <img src={imagenAdjunta.previewUrl} alt="Vista previa" className="h-16 rounded-xl shadow-ios" />
+                  <img src={imagenAdjunta.previewUrl} alt="Vista previa" className="h-16 rounded-card shadow-card" />
                   <button
                     type="button"
                     onClick={quitarImagenAdjunta}
-                    className="absolute -top-2 -right-2 w-5 h-5 rounded-md bg-neutral-900 text-white flex items-center justify-center"
+                    className="absolute -top-2 -right-2 w-5 h-5 rounded-control bg-neutral-900 text-white flex items-center justify-center"
                   >
                     <X size={11} />
                   </button>
@@ -630,7 +631,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
               </div>
             )}
 
-            <form onSubmit={enviar} className="flex items-center gap-2 px-4 pt-3.5 border-t border-white/40 shrink-0" style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}>
+            <form onSubmit={enviar} className="flex items-center gap-2 px-4 pt-3.5 border-t border-neutral-200 shrink-0" style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}>
               <input
                 type="file"
                 accept="image/*"
@@ -643,7 +644,7 @@ export default function AsistenteIA({ isOpen, onClose }) {
                 whileTap={{ scale: 0.9 }}
                 type="button"
                 onClick={abrirSelectorImagen}
-                className="w-10 h-10 shrink-0 rounded-md bg-white/70 backdrop-blur-sm border border-white/60 text-neutral-500 flex items-center justify-center"
+                className="w-10 h-10 shrink-0 rounded-control bg-white border border-neutral-200 text-neutral-500 flex items-center justify-center"
                 title="Adjuntar foto de factura"
               >
                 <Camera size={16} />
@@ -653,13 +654,13 @@ export default function AsistenteIA({ isOpen, onClose }) {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={imagenAdjunta ? 'Agrega un comentario (opcional)...' : 'Pregúntale a ShaddAI...'}
-                className="flex-1 bg-white/70 backdrop-blur-sm border border-white/60 rounded-md px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary-500/30"
+                className="flex-1 bg-white border border-neutral-200 rounded-control px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary-500/30"
               />
               <motion.button
                 whileTap={{ scale: 0.9 }}
                 type="submit"
                 disabled={cargando || (!input.trim() && !imagenAdjunta)}
-                className="w-10 h-10 shrink-0 rounded-md bg-neutral-900 text-white flex items-center justify-center shadow-ios disabled:opacity-40"
+                className="w-10 h-10 shrink-0 rounded-control bg-neutral-900 text-white flex items-center justify-center shadow-card disabled:opacity-40"
               >
                 <Send size={16} />
               </motion.button>

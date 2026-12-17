@@ -14,6 +14,8 @@ import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { useConfirmar } from '@/components/ConfirmDialog'
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
@@ -22,6 +24,7 @@ import {
 } from '@/components/ui/dialog'
 
 export default function Compras() {
+  const confirmarAccion = useConfirmar()
   const { productos, cargarProductos, proveedores, cargarProveedores } = useDatos()
   const [historial, setHistorial] = useState([])
   const [proveedoresExpandidos, setProveedoresExpandidos] = useState(new Set())
@@ -153,7 +156,7 @@ export default function Compras() {
   }
 
   async function eliminarLineaDetalle(lineaId) {
-    const confirmar = window.confirm('¿Eliminar esta línea? Se le restará al stock lo que había sumado.')
+    const confirmar = await confirmarAccion('¿Eliminar esta línea? Se le restará al stock lo que había sumado.')
     if (!confirmar) return
 
     const { error } = await supabase.from('detalle_compras').delete().eq('id', lineaId)
@@ -693,31 +696,31 @@ export default function Compras() {
 
   return (
     <div className="w-full">
-      <h1 className="text-2xl font-bold text-neutral-900 mb-1">Compras</h1>
+      <h1 className="titulo-pagina mb-1">Compras</h1>
       <p className="text-sm text-neutral-500 mb-5">Registra compras a proveedores y actualiza tu inventario</p>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-8">
         {/* PRODUCTOS */}
         <div className="lg:col-span-2">
-          <div className="flex gap-2 mb-2">
-            <div className="relative max-w-sm flex-1">
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <div className="flex gap-2 mb-2 grid-movil">
+            <div className="relative max-w-sm flex-1 ancho-total">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
               <Input
-                placeholder="Buscar o escanear código..."
+                data-buscar placeholder="Buscar o escanear código..."
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && manejarEnterBusquedaCompra()}
-                className="pl-9 rounded-md bg-white"
+                className="pl-9"
               />
             </div>
             {esMovil && (
-              <Button onClick={() => setModalCamara(true)} variant="outline" className="border-neutral-200 shrink-0" title="Escanear con cámara">
-                <Camera size={16} />
+              <Button onClick={() => setModalCamara(true)} className="shrink-0 !px-3.5 ancho-total" aria-label="Escanear con la cámara" title="Escanear con cámara">
+                <Camera size={20} />
               </Button>
             )}
           </div>
           {productosDelProveedor && (
-            <p className="text-xs text-neutral-400 mb-3">
+            <p className="text-xs text-neutral-500 mb-3">
               {productosDelProveedor.size > 0
                 ? `${productosDelProveedor.size} producto${productosDelProveedor.size !== 1 ? 's' : ''} de este proveedor aparece${productosDelProveedor.size !== 1 ? 'n' : ''} primero`
                 : 'Este proveedor aún no tiene productos asociados — podés asignárselos desde Inventario o Proveedores'}
@@ -730,26 +733,26 @@ export default function Compras() {
                 <button
                   key={p.id}
                   onClick={() => agregarItem(p)}
-                  className={`relative bg-white border rounded-xl p-2.5 text-left transition-colors ${
+                  className={`relative tarjeta p-2.5 text-left transition-colors ${
                     esDelProveedor
-                      ? 'border-primary-300 ring-1 ring-primary-200 bg-primary-50/40'
-                      : 'border-neutral-200 hover:border-primary-300'
+                      ? '!border-neutral-900 !bg-white'
+                      : 'hover:bg-white/90'
                   }`}
                 >
                   {esDelProveedor && (
-                    <span className="absolute top-1.5 right-1.5 bg-primary-400 text-neutral-900 text-[9px] font-semibold px-1.5 py-0.5 rounded-full">
+                    <span className="absolute top-1.5 right-1.5 bg-neutral-900 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded-full">
                       Proveedor
                     </span>
                   )}
-                  <div className="w-full aspect-square rounded-lg bg-neutral-100 flex items-center justify-center mb-1.5 overflow-hidden">
+                  <div className="w-full aspect-square rounded-control bg-neutral-100 flex items-center justify-center mb-1.5 overflow-hidden">
                     {p.imagen_url ? (
                       <img referrerPolicy="no-referrer" src={p.imagen_url} alt={p.nombre} className="w-full h-full object-cover" />
                     ) : (
-                      <Package size={18} className="text-neutral-400" />
+                      <Package size={18} className="text-neutral-500" />
                     )}
                   </div>
                   <p className="text-xs font-medium text-neutral-800 line-clamp-1">{p.nombre}</p>
-                  <p className="text-[11px] text-neutral-400">Costo actual: Q{Number(p.precio_compra).toFixed(2)}</p>
+                  <p className="text-[11px] text-neutral-500">Costo actual: Q{Number(p.precio_compra).toFixed(2)}</p>
                 </button>
               )
             })}
@@ -757,12 +760,12 @@ export default function Compras() {
         </div>
 
         {/* FORMULARIO DE COMPRA */}
-        <div className="bg-white rounded-2xl border border-neutral-200 p-5 h-fit">
+        <div className="tarjeta p-5 h-fit">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold text-neutral-800">Nueva compra</h2>
             <button
               onClick={() => setModalIA(true)}
-              className="flex items-center gap-1.5 text-xs font-medium bg-secondary-100 text-neutral-700 px-3 py-1.5 rounded-md hover:bg-secondary-200"
+              className="flex items-center gap-1.5 text-xs font-medium bg-secondary-100 text-neutral-700 px-3 py-1.5 rounded-control hover:bg-secondary-200"
             >
               <Sparkles size={13} /> Leer factura (OCR)
             </button>
@@ -776,19 +779,19 @@ export default function Compras() {
           />
 
           <div className="flex gap-2 mb-3">
-            <select
+            <Select
               value={proveedorId}
               onChange={(e) => setProveedorId(e.target.value)}
-              className="flex-1 border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+              className="flex-1 border py-2 text-neutral-700"
             >
               <option value="">-- Proveedor (opcional) --</option>
               {proveedores.map((p) => (
                 <option key={p.id} value={p.id}>{p.nombre}</option>
               ))}
-            </select>
+            </Select>
             <button
               onClick={() => setModalProveedor(true)}
-              className="w-9 h-9 shrink-0 rounded-lg bg-neutral-100 flex items-center justify-center text-neutral-500 hover:bg-neutral-200"
+              className="icon-btn icon-btn-soft"
               title="Nuevo proveedor"
             >
               <Plus size={16} />
@@ -796,7 +799,7 @@ export default function Compras() {
           </div>
 
           {items.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-6 text-center">Agrega productos de la lista</p>
+            <p className="text-sm text-neutral-500 py-6 text-center">Agrega productos de la lista</p>
           ) : (
             <div className="space-y-2.5 mb-3 max-h-64 overflow-y-auto">
               {items.map((i) => {
@@ -805,7 +808,7 @@ export default function Compras() {
                   ? (((Number(i.costo_unitario) - i.costo_anterior) / i.costo_anterior) * 100).toFixed(0)
                   : 0
                 return (
-                  <div key={i.producto_id} className="border border-neutral-100 rounded-xl p-2.5">
+                  <div key={i.producto_id} className="border border-neutral-100 rounded-card p-2.5">
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-semibold text-neutral-700 truncate">{i.nombre}</p>
                       <button onClick={() => quitarItem(i.producto_id)} className="text-neutral-300 hover:text-tertiary-500 shrink-0 ml-2">
@@ -815,7 +818,7 @@ export default function Compras() {
 
                     <div className="grid grid-cols-3 gap-1.5">
                       <div>
-                        <label className="block text-[10px] text-neutral-400 mb-0.5">Cantidad</label>
+                        <label className="block text-[10px] text-neutral-500 mb-0.5">Cantidad</label>
                         <input
                           type="number"
                           value={i.cantidad}
@@ -824,7 +827,7 @@ export default function Compras() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-neutral-400 mb-0.5">Costo</label>
+                        <label className="block text-[10px] text-neutral-500 mb-0.5">Costo</label>
                         <input
                           type="number"
                           step="0.01"
@@ -834,7 +837,7 @@ export default function Compras() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-neutral-400 mb-0.5">Venta (opcional)</label>
+                        <label className="block text-[10px] text-neutral-500 mb-0.5">Venta (opcional)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -867,15 +870,15 @@ export default function Compras() {
 
           {/* CAJA DE ORIGEN */}
           <label className="block text-xs font-medium text-neutral-500 mb-1">¿De qué caja sale el pago?</label>
-          <select
+          <Select
             value={cajaOrigen}
             onChange={(e) => setCajaOrigen(e.target.value)}
-            className="w-full border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700 mb-3"
+            className="w-full border py-2 text-neutral-700 mb-3"
           >
             <option value="azul">Caja Azul (por defecto)</option>
             <option value="ventas">Caja Ventas</option>
             <option value="dividido">Dividir entre ambas</option>
-          </select>
+          </Select>
 
           {cajaOrigen === 'dividido' && (
             <div className="mb-3">
@@ -890,7 +893,7 @@ export default function Compras() {
                 onChange={(e) => setMontoVentasDividido(e.target.value)}
               />
               {montoVentasDividido && (
-                <p className="text-[11px] text-neutral-400 mt-1">
+                <p className="text-[11px] text-neutral-500 mt-1">
                   Ventas: Q{(parseFloat(montoVentasDividido) || 0).toFixed(2)} · Azul: Q{Math.max(total - (parseFloat(montoVentasDividido) || 0), 0).toFixed(2)}
                 </p>
               )}
@@ -898,7 +901,7 @@ export default function Compras() {
           )}
 
           {/* ADJUNTAR FACTURA */}
-          <label className="flex items-center gap-2 text-xs text-neutral-500 border border-dashed border-neutral-300 rounded-lg px-3 py-2.5 mb-3 cursor-pointer hover:border-primary-300">
+          <label className="flex items-center gap-2 text-xs text-neutral-500 border border-dashed border-neutral-300 rounded-control px-3 py-2.5 mb-3 cursor-pointer hover:border-primary-300">
             <Upload size={14} />
             {archivoFactura ? archivoFactura.name : 'Adjuntar factura (foto o PDF)'}
             <input
@@ -917,7 +920,7 @@ export default function Compras() {
           <Button
             onClick={registrarCompra}
             disabled={guardando || subiendoFactura}
-            className="w-full bg-neutral-900 hover:bg-neutral-800"
+            className="w-full"
           >
             {guardando || subiendoFactura ? 'Guardando...' : 'Registrar compra'}
           </Button>
@@ -928,21 +931,21 @@ export default function Compras() {
       <h2 className="text-lg font-semibold text-neutral-800 mb-3">Historial de compras</h2>
       <div className="space-y-3">
         {cargandoHistorial ? (
-          <p className="p-5 text-sm text-neutral-500 bg-white rounded-2xl border border-neutral-200">Cargando...</p>
+          <p className="p-5 text-sm text-neutral-500 tarjeta">Cargando...</p>
         ) : historial.length === 0 ? (
-          <p className="p-5 text-sm text-neutral-500 bg-white rounded-2xl border border-neutral-200">Todavía no hay compras registradas.</p>
+          <p className="p-5 text-sm text-neutral-500 tarjeta">Todavía no hay compras registradas.</p>
         ) : (
           historialPorProveedor.map((grupo) => {
             const expandido = proveedoresExpandidos.has(grupo.nombre)
             return (
-              <div key={grupo.nombre} className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+              <div key={grupo.nombre} className="tarjeta overflow-hidden">
                 <button
                   onClick={() => alternarProveedorExpandido(grupo.nombre)}
                   className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-neutral-50 transition-colors"
                 >
                   <div className="flex items-center gap-2.5 text-left">
-                    <ChevronDown size={15} className={`text-neutral-400 transition-transform shrink-0 ${expandido ? 'rotate-180' : ''}`} />
-                    <span className={`font-medium ${grupo.nombre === 'Registrado sin proveedor' ? 'text-neutral-400 italic' : 'text-neutral-800'}`}>
+                    <ChevronDown size={15} className={`text-neutral-500 transition-transform shrink-0 ${expandido ? 'rotate-180' : ''}`} />
+                    <span className={`font-medium ${grupo.nombre === 'Registrado sin proveedor' ? 'text-neutral-500 italic' : 'text-neutral-800'}`}>
                       {grupo.nombre}
                     </span>
                     <span className="text-xs bg-neutral-100 text-neutral-500 rounded-full px-2 py-0.5">
@@ -1006,7 +1009,7 @@ export default function Compras() {
 
       {/* MODAL: LEER FACTURA CON IA */}
       <Dialog open={modalIA} onOpenChange={(open) => { setModalIA(open); if (!open) { setItemsDetectados(null); setArchivoIA(null) } }}>
-        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Sparkles size={16} className="text-primary-600" /> Leer factura (OCR gratuito)
@@ -1015,8 +1018,8 @@ export default function Compras() {
 
           {!itemsDetectados ? (
             <div className="grid gap-3 mt-2">
-              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-neutral-300 rounded-xl px-4 py-8 cursor-pointer hover:border-primary-300 text-center">
-                <Upload size={24} className="text-neutral-400" />
+              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-neutral-300 rounded-card px-4 py-8 cursor-pointer hover:border-primary-300 text-center">
+                <Upload size={24} className="text-neutral-500" />
                 <span className="text-sm text-neutral-500">
                   {archivoIA ? archivoIA.name : 'Toma o sube una foto de la factura'}
                 </span>
@@ -1031,7 +1034,6 @@ export default function Compras() {
               <Button
                 onClick={analizarFactura}
                 disabled={analizando || !archivoIA}
-                className="bg-neutral-900 hover:bg-neutral-800"
               >
                 {analizando ? (
                   <span className="flex items-center gap-2">
@@ -1041,7 +1043,7 @@ export default function Compras() {
                   'Analizar factura'
                 )}
               </Button>
-              <p className="text-xs text-neutral-400 text-center">
+              <p className="text-xs text-neutral-500 text-center">
                 Foto clara, derecha y bien iluminada = mejores resultados. Nada se guarda hasta que confirmes.
               </p>
             </div>
@@ -1052,7 +1054,7 @@ export default function Compras() {
               </p>
 
               {itemsDetectados.map((it) => (
-                <div key={it.idTemp} className="border border-neutral-200 rounded-xl p-3">
+                <div key={it.idTemp} className="border border-neutral-200 rounded-card p-3">
                   <div className="flex items-start gap-2 mb-2">
                     <Input
                       value={it.nombre}
@@ -1061,7 +1063,7 @@ export default function Compras() {
                     />
                     <button
                       onClick={() => quitarItemDetectado(it.idTemp)}
-                      className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-neutral-300 hover:text-tertiary-500 hover:bg-tertiary-50"
+                      className="icon-btn icon-btn-danger"
                     >
                       <X size={15} />
                     </button>
@@ -1075,33 +1077,33 @@ export default function Compras() {
 
                   <div className={`grid gap-2 ${it.producto_id ? 'grid-cols-2' : 'grid-cols-3'}`}>
                     <div>
-                      <label className="block text-[11px] text-neutral-400 mb-0.5">Cantidad</label>
+                      <label className="block text-[11px] text-neutral-500 mb-0.5">Cantidad</label>
                       <input
                         type="number"
                         value={it.cantidad}
                         onChange={(e) => actualizarItemDetectado(it.idTemp, 'cantidad', e.target.value)}
-                        className="w-full text-sm border border-neutral-200 rounded-lg px-2 py-1.5"
+                        className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-neutral-400 mb-0.5">Costo unitario</label>
+                      <label className="block text-[11px] text-neutral-500 mb-0.5">Costo unitario</label>
                       <input
                         type="number"
                         step="0.01"
                         value={it.costo_unitario}
                         onChange={(e) => actualizarItemDetectado(it.idTemp, 'costo_unitario', e.target.value)}
-                        className="w-full text-sm border border-neutral-200 rounded-lg px-2 py-1.5"
+                        className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
                       />
                     </div>
                     {!it.producto_id && (
                       <div>
-                        <label className="block text-[11px] text-neutral-400 mb-0.5">Precio de venta</label>
+                        <label className="block text-[11px] text-neutral-500 mb-0.5">Precio de venta</label>
                         <input
                           type="number"
                           step="0.01"
                           value={it.precio_venta_nuevo}
                           onChange={(e) => actualizarItemDetectado(it.idTemp, 'precio_venta_nuevo', e.target.value)}
-                          className="w-full text-sm border border-neutral-200 rounded-lg px-2 py-1.5"
+                          className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
                         />
                       </div>
                     )}
@@ -1113,7 +1115,7 @@ export default function Compras() {
                 <Button
                   onClick={confirmarItemsDetectados}
                   disabled={agregandoDetectados || itemsDetectados.length === 0}
-                  className="bg-neutral-900 hover:bg-neutral-800 w-full"
+                  className="w-full"
                 >
                   {agregandoDetectados ? (
                     'Agregando...'
@@ -1131,7 +1133,7 @@ export default function Compras() {
 
       {/* MODAL: DETALLE / EDICIÓN DE COMPRA */}
       <Dialog open={!!compraSeleccionada} onOpenChange={(open) => !open && cerrarDetalleCompra()}>
-        <DialogContent className="rounded-2xl max-w-xl max-h-[85vh] overflow-y-auto">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
               {compraSeleccionada?.nombre || `Compra — ${compraSeleccionada?.proveedor_nombre || 'Sin proveedor'}`}
@@ -1143,17 +1145,17 @@ export default function Compras() {
           ) : (
             <div className="grid gap-3 mt-1">
               {compraSeleccionada?.nombre && (
-                <p className="text-xs text-neutral-400">
+                <p className="text-xs text-neutral-500">
                   Proveedor: {compraSeleccionada?.proveedor_nombre || 'Sin proveedor'}
                 </p>
               )}
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-500">
                 {compraSeleccionada && new Date(compraSeleccionada.fecha).toLocaleString('es-GT')}
               </p>
 
-              <div className="border border-neutral-200 rounded-xl overflow-hidden">
+              <div className="border border-neutral-200 rounded-card overflow-hidden">
                 <table className="w-full text-sm">
-                  <thead className="bg-neutral-50 text-xs text-neutral-400">
+                  <thead className="bg-neutral-50 text-xs text-neutral-500">
                     <tr className="text-left">
                       <th className="p-2">Producto</th>
                       <th className="p-2 w-20">Cant.</th>
@@ -1202,7 +1204,7 @@ export default function Compras() {
                 <span>Q{Number(compraSeleccionada?.total || 0).toFixed(2)}</span>
               </div>
 
-              <p className="text-[11px] text-neutral-400">
+              <p className="text-[11px] text-neutral-500">
                 Los cambios se guardan solos al salir del campo, y ajustan el stock automáticamente.
               </p>
             </div>
@@ -1221,7 +1223,7 @@ export default function Compras() {
 
       {/* MODAL CÁMARA */}
       <Dialog open={modalCamara} onOpenChange={setModalCamara}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Escanear con cámara</DialogTitle></DialogHeader>
           <EscanerCamara
             activo={modalCamara}
@@ -1232,7 +1234,7 @@ export default function Compras() {
 
       {/* MODAL: PRODUCTO NUEVO DESDE ESCANEO */}
       <Dialog open={modalProductoNuevo} onOpenChange={setModalProductoNuevo}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Producto nuevo</DialogTitle></DialogHeader>
 
           {buscandoApiCompra ? (
@@ -1242,11 +1244,11 @@ export default function Compras() {
           ) : (
             <form onSubmit={crearProductoNuevoYAgregar} className="grid gap-3 mt-2">
               {imagenApiCompra && (
-                <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 mx-auto">
+                <div className="w-20 h-20 rounded-card overflow-hidden bg-neutral-100 mx-auto">
                   <img referrerPolicy="no-referrer" src={imagenApiCompra} alt="Producto" className="w-full h-full object-cover" />
                 </div>
               )}
-              <p className="text-xs text-neutral-400 text-center">Código: {codigoEscaneadoCompra}</p>
+              <p className="text-xs text-neutral-500 text-center">Código: {codigoEscaneadoCompra}</p>
               <Input
                 placeholder="Nombre del producto *"
                 value={formProductoNuevo.nombre}
@@ -1276,7 +1278,7 @@ export default function Compras() {
                 onChange={(e) => setFormProductoNuevo({ ...formProductoNuevo, precio_venta: e.target.value })}
               />
               <DialogFooter>
-                <Button type="submit" disabled={guardandoProductoNuevo} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+                <Button type="submit" disabled={guardandoProductoNuevo} className="w-full">
                   {guardandoProductoNuevo ? 'Guardando...' : 'Crear y agregar a la compra'}
                 </Button>
               </DialogFooter>
@@ -1286,7 +1288,7 @@ export default function Compras() {
       </Dialog>
 
       <Dialog open={modalProveedor} onOpenChange={setModalProveedor}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Nuevo proveedor</DialogTitle>
           </DialogHeader>
@@ -1294,7 +1296,7 @@ export default function Compras() {
             <Input placeholder="Nombre *" value={nombreProveedor} onChange={(e) => setNombreProveedor(e.target.value)} required />
             <Input placeholder="Teléfono (opcional)" value={telefonoProveedor} onChange={(e) => setTelefonoProveedor(e.target.value)} />
             <DialogFooter className="mt-2">
-              <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" className="w-full">
                 Guardar proveedor
               </Button>
             </DialogFooter>

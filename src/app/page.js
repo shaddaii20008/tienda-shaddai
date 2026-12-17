@@ -8,17 +8,14 @@ import {
   TrendingUp, Package, Users, Wallet, ChevronRight, Eye, Pencil, Check, DollarSign,
 } from 'lucide-react'
 import { colorAvatar, inicialDe } from '@/lib/avatarColor'
-import {
-  ResponsiveContainer, AreaChart, Area, XAxis, Tooltip,
-  PieChart, Pie, Cell,
-} from 'recharts'
+import { AreaAura, AnilloMeta, DonaAura, COLORES_CATEGORIA } from '@/components/GraficasAura'
+import { Button } from '@/components/ui/button'
 import StatCard from '@/components/StatCard'
 import ChartCard from '@/components/ChartCard'
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
-
-const COLORES_CATEGORIA = ['#7AB821', '#A8E63D', '#BAE566', '#D0ED97', '#E5F5C4', '#9AA3B0']
+import { ShoppingCart } from 'lucide-react'
 
 function inicioDe(offsetDias = 0) {
   const d = new Date()
@@ -219,10 +216,6 @@ export default function Dashboard() {
   const cambioMes = variacion(ventasMes, ventasMesAnterior)
   const porcentajeMeta = metaMensual > 0 ? Math.min(Math.round((ventasMes / metaMensual) * 100), 999) : 0
 
-  const radio = 46
-  const circunferencia = 2 * Math.PI * radio
-  const progreso = circunferencia - (Math.min(porcentajeMeta, 100) / 100) * circunferencia
-
   const reportesRecientes = [
     { reporte: 'Ventas del día', tipo: 'Ventas', total: ventasHoy },
     { reporte: 'Ventas del mes', tipo: 'Ventas', total: ventasMes },
@@ -234,19 +227,22 @@ export default function Dashboard() {
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+      <div className="flex items-start justify-between mb-6 flex-wrap gap-3 cab-movil">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">
+          <h1 className="font-display text-[2rem] leading-tight font-bold tracking-tight text-neutral-900">
             ¡Bienvenido de vuelta{nombreUsuario ? `, ${nombreUsuario}` : ''}!
           </h1>
-          <p className="text-sm text-neutral-500 mt-1">Resumen general de tu negocio</p>
+          <p className="subtitulo-pagina">Resumen general de tu negocio</p>
         </div>
-        <div className="text-sm text-neutral-500 bg-white border border-neutral-200 rounded-full px-4 py-2 capitalize">
-          {hoy}
+        <div className="flex items-center gap-2.5 flex-wrap grid-movil">
+          <div className="chip chip-off !cursor-default capitalize justify-center max-md:hidden">{hoy}</div>
+          <Link href="/ventas" className="ancho-total">
+            <Button><ShoppingCart size={16} /> Ir a Ventas</Button>
+          </Link>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-5">
         <StatCard
           icon={Wallet} color="green" label="Ventas del día"
           value={`Q${ventasHoy.toFixed(2)}`}
@@ -274,10 +270,10 @@ export default function Dashboard() {
           icon={DollarSign} color="purple" label="Valor de inventario (a costo)"
           value={`Q${valorInventario.toFixed(2)}`}
         />
-        <div className="lg:col-span-2 bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
-          <h3 className="font-semibold text-neutral-800 mb-3">Clientes con mayor deuda</h3>
+        <div className="lg:col-span-2 tarjeta p-5">
+          <h3 className="font-display text-base font-bold tracking-tight text-neutral-900 mb-3">Clientes con mayor deuda</h3>
           {clientesConDeuda.length === 0 ? (
-            <p className="text-sm text-neutral-400">Nadie te debe ahora mismo 🎉</p>
+            <p className="text-sm text-neutral-500">Nadie te debe ahora mismo 🎉</p>
           ) : (
             <div className="space-y-2.5">
               {clientesConDeuda.map((c) => (
@@ -289,7 +285,7 @@ export default function Dashboard() {
                     {inicialDe(c.nombre)}
                   </div>
                   <span className="flex-1 text-sm text-neutral-700 truncate">{c.nombre}</span>
-                  <span className="text-sm font-semibold text-tertiary-500">Q{Number(c.saldo_pendiente).toFixed(2)}</span>
+                  <span className="pildora bg-tertiary-100 text-tertiary-600">Q{Number(c.saldo_pendiente).toFixed(2)}</span>
                 </div>
               ))}
             </div>
@@ -300,29 +296,14 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
         <div className="lg:col-span-2">
           <ChartCard title="Ventas de los últimos 7 días">
-            <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={serie7dias}>
-                <defs>
-                  <linearGradient id="colorVentas" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#7AB821" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#7AB821" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="dia" tick={{ fontSize: 12, fill: '#9AA3B0' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ borderRadius: 12, border: '1px solid #DDE1E6', fontSize: 13 }}
-                  formatter={(value) => [`Q${value}`, 'Ventas']}
-                />
-                <Area type="monotone" dataKey="ventas" stroke="#7AB821" strokeWidth={2.5} fill="url(#colorVentas)" />
-              </AreaChart>
-            </ResponsiveContainer>
+            <AreaAura data={serie7dias} xKey="dia" yKey="ventas" height={230} />
           </ChartCard>
         </div>
 
         <ChartCard title="Meta de pagos">
           <div className="flex items-center justify-between -mt-3 mb-3">
-            <p className="text-xs text-neutral-400">Progreso mensual</p>
-            <button onClick={abrirEditarMeta} className="text-neutral-400 hover:text-primary-600">
+            <p className="text-xs text-neutral-500">Progreso mensual</p>
+            <button onClick={abrirEditarMeta} className="icon-btn !w-8 !h-8">
               <Pencil size={13} />
             </button>
           </div>
@@ -334,39 +315,26 @@ export default function Dashboard() {
                 value={metaInput}
                 onChange={(e) => setMetaInput(e.target.value)}
                 autoFocus
-                className="flex-1 border border-neutral-200 rounded-lg px-2 py-1.5 text-sm"
+                className="flex-1 border border-neutral-200 bg-white/80 rounded-full px-3.5 py-1.5 text-sm"
               />
-              <button onClick={guardarMeta} className="w-8 h-8 rounded-lg bg-neutral-900 text-white flex items-center justify-center shrink-0">
+              <button onClick={guardarMeta} className="w-8 h-8 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0">
                 <Check size={15} />
               </button>
             </div>
           ) : (
             <div className="flex justify-center mb-4">
-              <div className="relative w-32 h-32">
-                <svg viewBox="0 0 100 100" className="-rotate-90 w-full h-full">
-                  <circle cx="50" cy="50" r={radio} fill="none" stroke="#EEF0F3" strokeWidth="8" />
-                  <circle
-                    cx="50" cy="50" r={radio} fill="none" stroke="#7AB821" strokeWidth="8"
-                    strokeDasharray={circunferencia}
-                    strokeDashoffset={progreso}
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-2xl font-bold text-neutral-900">{porcentajeMeta}%</span>
-                </div>
-              </div>
+              <AnilloMeta porcentaje={porcentajeMeta} />
             </div>
           )}
 
           <div className="space-y-1.5 text-sm">
             <div className="flex justify-between">
-              <span className="text-neutral-500">Meta:</span>
-              <span className="font-semibold text-neutral-800">Q{metaMensual.toLocaleString()}.00</span>
+              <span className="text-neutral-600">Meta:</span>
+              <span className="font-display font-semibold text-neutral-900">Q{metaMensual.toLocaleString()}.00</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-neutral-500">Actual:</span>
-              <span className="font-semibold text-neutral-800">Q{ventasMes.toFixed(2)}</span>
+              <span className="text-neutral-600">Actual:</span>
+              <span className="font-display font-semibold text-neutral-900">Q{ventasMes.toFixed(2)}</span>
             </div>
           </div>
         </ChartCard>
@@ -375,25 +343,10 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <ChartCard title="Ventas por categoría (este mes)">
           {serieCategorias.length === 0 ? (
-            <p className="text-sm text-neutral-400">Sin ventas categorizadas este mes.</p>
+            <p className="text-sm text-neutral-500">Sin ventas categorizadas este mes.</p>
           ) : (
             <div className="flex items-center gap-4">
-              <ResponsiveContainer width="50%" height={160}>
-                <PieChart>
-                  <Pie
-                    data={serieCategorias}
-                    dataKey="valor"
-                    nameKey="nombre"
-                    innerRadius={40}
-                    outerRadius={65}
-                    paddingAngle={2}
-                  >
-                    {serieCategorias.map((c) => (
-                      <Cell key={c.nombre} fill={c.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="w-1/2"><DonaAura data={serieCategorias} dataKey="valor" altura={170} interior={44} exterior={70} /></div>
               <ul className="flex-1 space-y-1.5">
                 {serieCategorias.map((c) => (
                   <li key={c.nombre} className="flex items-center justify-between text-xs">
@@ -401,7 +354,7 @@ export default function Dashboard() {
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: c.color }} />
                       {c.nombre}
                     </span>
-                    <span className="font-semibold text-neutral-800">{c.valor}%</span>
+                    <span className="font-display font-semibold text-neutral-900">{c.valor}%</span>
                   </li>
                 ))}
               </ul>
@@ -428,7 +381,7 @@ export default function Dashboard() {
                     <TableCell className="text-neutral-800 font-medium">Q{r.total.toFixed(2)}</TableCell>
                     <TableCell>
                       <Link href="/reportes">
-                        <Eye size={16} className="text-neutral-400" />
+                        <Eye size={16} className="text-neutral-500" />
                       </Link>
                     </TableCell>
                   </TableRow>

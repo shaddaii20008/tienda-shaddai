@@ -10,10 +10,13 @@ import { coincide, palabras } from '@/lib/buscar'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import {
-  Check, ChevronDown, ChevronUp, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus,
+  Check, ChevronDown, ChevronUp, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus, PackageCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { useConfirmar } from '@/components/ConfirmDialog'
+import { enviarItemConteo, enviarFilasConteo } from '@/lib/conteoAInventario'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -23,6 +26,7 @@ function normalizar(texto) {
 }
 
 export default function ConteoInventario() {
+  const confirmarAccion = useConfirmar()
   const [conteos, setConteos] = useState([])
   const [conteoActivo, setConteoActivo] = useState(null)
   const [items, setItems] = useState([])
@@ -31,6 +35,43 @@ export default function ConteoInventario() {
   // Ventana para crear una categoría / proveedor nuevo desde la tabla: { tipo: 'categoria'|'proveedor', destino: id de fila | 'masivo' }
   const [modalNuevo, setModalNuevo] = useState(null)
   const [nombreNuevo, setNombreNuevo] = useState('')
+  const [anchoNombre, setAnchoNombre] = useState(220) // ancho de la columna Nombre en la tabla (se arrastra)
+
+  // Arrastre fluido: mientras se arrastra se cambia el ancho directamente en la columna (sin volver a dibujar toda la
+  // tabla); el ancho se guarda en el estado solo al soltar.
+  const thNombreRef = useRef(null)
+  function iniciarArrastreNombre(e) {
+    e.preventDefault()
+    const manejador = e.currentTarget
+    manejador.setPointerCapture?.(e.pointerId)
+    const x0 = e.clientX
+    const w0 = thNombreRef.current?.getBoundingClientRect().width || anchoNombre
+    let ancho = w0
+    let marco = 0
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+    const mover = (ev) => {
+      ancho = Math.max(140, Math.min(1000, w0 + ev.clientX - x0))
+      if (marco) return
+      marco = requestAnimationFrame(() => {
+        marco = 0
+        const th = thNombreRef.current
+        if (th) { th.style.width = `${ancho}px`; th.style.minWidth = `${ancho}px` }
+      })
+    }
+    const soltar = () => {
+      manejador.removeEventListener('pointermove', mover)
+      manejador.removeEventListener('pointerup', soltar)
+      manejador.removeEventListener('pointercancel', soltar)
+      cancelAnimationFrame(marco)
+      document.body.style.userSelect = ''
+      document.body.style.cursor = ''
+      setAnchoNombre(Math.round(ancho))
+    }
+    manejador.addEventListener('pointermove', mover)
+    manejador.addEventListener('pointerup', soltar)
+    manejador.addEventListener('pointercancel', soltar)
+  }
   const [guardandoNuevo, setGuardandoNuevo] = useState(false)
   // Asignar categoría / proveedor a todas las filas que se ven (según búsqueda o filtros)
   const [masivoCategoria, setMasivoCategoria] = useState('')
@@ -83,6 +124,8 @@ export default function ConteoInventario() {
   const inputManualRef = useRef(null)
 
   const [enviando, setEnviando] = useState(false)
+  const [enviandoDatos, setEnviandoDatos] = useState(false)
+  const [progresoEnvio, setProgresoEnvio] = useState(null) // { hechas, total } mientras se envía
 
   async function cargarConteos() {
     setCargando(true)
@@ -118,7 +161,7 @@ export default function ConteoInventario() {
 
   async function eliminarConteo(e, conteo) {
     e.stopPropagation()
-    const confirmar = window.confirm(`¿Enviar el conteo "${conteo.nombre}" a la papelera? Puedes restaurarlo después desde Papelera.`)
+    const confirmar = await confirmarAccion(`¿Enviar el conteo "${conteo.nombre}" a la papelera? Puedes restaurarlo después desde Papelera.`)
     if (!confirmar) return
 
     const { error } = await supabase.from('conteos_inventario').update({ eliminado_en: new Date().toISOString() }).eq('id', conteo.id)
@@ -611,7 +654,11 @@ export default function ConteoInventario() {
     if (error) toast.error('No se pudo guardar el cambio', { description: error.message })
   }
 
+  // Siempre pide confirmación antes de quitar una fila (celular y escritorio)
   async function eliminarFila(id) {
+    const fila = items.find((i) => i.id === id)
+    const detalle = fila ? ` (${fila.cantidad || 0} contado${Number(fila.cantidad) === 1 ? '' : 's'})` : ''
+    if (!await confirmarAccion(`¿Quitar «${fila?.nombre || fila?.codigo_barras || 'esta fila'}»${detalle} del conteo? Esto no se puede deshacer.`)) return
     const { error } = await supabase.from('conteo_inventario_items').delete().eq('id', id)
     if (error) {
       toast.error('No se pudo eliminar la fila', { description: error.message })
@@ -749,81 +796,70 @@ export default function ConteoInventario() {
 
   // ===== ENVIAR A INVENTARIO =====
   // Envía UNA fila del conteo al inventario real (la usan «Enviar a inventario» y el botón de cada fila).
-  // Devuelve { estado: 'actualizado' | 'creado' | 'omitido' | 'error', mensaje, productoId, reactivado }.
-  async function enviarUnItem(item) {
-    const etiqueta = item.nombre || item.codigo_barras || 'Fila sin datos'
-    let productoId = item.producto_id
-    let estabaEnPapelera = false
+  // La lógica vive en lib/conteoAInventario.js (también la usa Ventas).
+  function enviarUnItem(item, opciones) {
+    return enviarItemConteo(item, opciones)
+  }
 
-    // Si en el conteo es "nuevo" pero su código ya existe en el inventario (o en la papelera),
-    // se usa ese producto en vez de crear un duplicado.
-    if (!productoId && item.codigo_barras) {
-      const { data: yaExiste } = await supabase
-        .from('productos').select('id, activo').eq('codigo_barras', item.codigo_barras).limit(1).maybeSingle()
-      if (yaExiste) {
-        productoId = yaExiste.id
-        estabaEnPapelera = yaExiste.activo === false
-      }
+  // Envía a inventario SOLO las filas que ya tienen nombre y precio de venta, sin tocar el stock
+  // y sin cerrar el conteo. Sirve para que esos productos ya se puedan vender.
+  async function enviarSoloDatos() {
+    const listas = items.filter((i) => i.nombre && Number(i.precio_venta) > 0)
+    const sinPrecio = items.filter((i) => i.nombre && !(Number(i.precio_venta) > 0)).length
+    if (listas.length === 0) {
+      toast.info('Ninguna fila tiene nombre y precio de venta todavía')
+      return
     }
+    const confirmar = await confirmarAccion({
+      titulo: '¿Enviar precios y datos al inventario?',
+      mensaje: `Se enviarán ${listas.length} producto(s) con nombre y precio de venta. El stock NO se toca (los nuevos quedan en 0) y el conteo sigue abierto.${sinPrecio > 0 ? ` ${sinPrecio} fila(s) sin precio de venta se quedan en el conteo.` : ''}`,
+      textoConfirmar: 'Enviar datos',
+    })
+    if (!confirmar) return
 
-    if (productoId) {
-      const { data: filas, error } = await supabase.from('productos').update({
-        stock: item.cantidad,
-        ...(item.precio_compra ? { precio_compra: item.precio_compra } : {}),
-        ...(item.precio_venta ? { precio_venta: item.precio_venta } : {}),
-        ...(item.categoria_id ? { categoria_id: item.categoria_id } : {}),
-        ...(estabaEnPapelera ? { activo: true } : {}),
-        actualizado_en: new Date().toISOString(),
-      }).eq('id', productoId).select('id')
-
-      if (error) return { estado: 'error', mensaje: `${etiqueta}: ${error.message}` }
-      if (!filas || filas.length === 0) {
-        // Cuando faltan permisos, la base de datos no da error: simplemente no actualiza nada.
-        return { estado: 'error', mensaje: `${etiqueta}: no se pudo actualizar (revisa tus permisos de Inventario o Conteo)` }
-      }
-      // La foto del conteo se pasa al producto solo si el producto todavía no tiene una
-      if (item.imagen_url) {
-        await supabase.from('productos').update({ imagen_url: item.imagen_url }).eq('id', productoId).is('imagen_url', null)
-      }
-      // El proveedor elegido en el conteo se vincula si aún no lo está
-      if (item.proveedor_id) {
-        const { data: yaVinculado } = await supabase
-          .from('producto_proveedores').select('proveedor_id').eq('producto_id', productoId).eq('proveedor_id', item.proveedor_id).limit(1).maybeSingle()
-        if (!yaVinculado) {
-          await supabase.from('producto_proveedores').insert({ producto_id: productoId, proveedor_id: item.proveedor_id })
-        }
-      }
-      return { estado: 'actualizado', productoId, reactivado: estabaEnPapelera }
-    }
-
-    if (!item.nombre) return { estado: 'omitido' }
-
-    const { data: nuevoProd, error: errorNuevo } = await supabase
-      .from('productos')
-      .insert({
-        nombre: item.nombre,
-        codigo_barras: item.codigo_barras || null,
-        imagen_url: item.imagen_url || null,
-        precio_compra: item.precio_compra || 0,
-        precio_venta: item.precio_venta || 0,
-        stock: item.cantidad,
-        stock_minimo: 5,
-        ...(item.categoria_id ? { categoria_id: item.categoria_id } : {}),
+    setEnviandoDatos(true)
+    setProgresoEnvio({ hechas: 0, total: listas.length })
+    let actualizados = 0, creados = 0
+    const errores = [], avisos = [], conflictos = []
+    const vinculos = {}
+    try {
+      const resultados = await enviarFilasConteo(listas, {
+        soloDatos: true,
+        onProgreso: (hechas, total) => setProgresoEnvio({ hechas, total }),
       })
-      .select()
-      .single()
-
-    if (errorNuevo || !nuevoProd) {
-      return { estado: 'error', mensaje: `${etiqueta}: ${errorNuevo?.message || 'no se pudo crear el producto'}` }
+      for (const { item, r } of resultados) {
+        if (r.estado === 'actualizado') actualizados++
+        else if (r.estado === 'creado') creados++
+        else if (r.estado === 'conflicto') conflictos.push(r.mensaje)
+        else if (r.estado === 'error') errores.push(r.mensaje)
+        if (r.productoId && !item.producto_id) vinculos[item.id] = r.productoId
+        if (r.aviso) avisos.push(r.aviso)
+      }
+    } catch (e) {
+      errores.push(e?.message || 'Error de conexión')
     }
-
-    // Guarda el vínculo para que, si hay que reintentar el envío, este producto no se vuelva a crear
-    await supabase.from('conteo_inventario_items').update({ producto_id: nuevoProd.id }).eq('id', item.id)
-
-    if (item.proveedor_id) {
-      await supabase.from('producto_proveedores').insert({ producto_id: nuevoProd.id, proveedor_id: item.proveedor_id })
+    setProgresoEnvio(null)
+    if (Object.keys(vinculos).length > 0) {
+      setItems((prev) => prev.map((i) => (vinculos[i.id] ? { ...i, producto_id: vinculos[i.id] } : i)))
     }
-    return { estado: 'creado', productoId: nuevoProd.id }
+    setEnviandoDatos(false)
+    if (errores.length > 0) {
+      toast.error(`${errores.length} fila(s) con problema`, {
+        description: `${actualizados} actualizado(s), ${creados} nuevo(s). ` + errores.slice(0, 3).join(' · '),
+        duration: 15000,
+      })
+    } else {
+      toast.success('Datos enviados al inventario', { description: `${actualizados} actualizado(s), ${creados} nuevo(s). El stock no se tocó y el conteo sigue abierto.` })
+    }
+    if (avisos.length > 0) {
+      toast.warning(`${avisos.length} aviso(s) para revisar`, { description: avisos.slice(0, 3).join(' · '), duration: 20000 })
+    }
+    if (conflictos.length > 0) {
+      toast.warning(`${conflictos.length} fila(s) en conflicto: no se enviaron`, {
+        description: conflictos.slice(0, 5).join(' · ') + ' — Corrige el código o iguala el nombre y vuelve a enviar.',
+        duration: 60000,
+      })
+    }
   }
 
   function sumarCantidadFila(item, delta) {
@@ -842,7 +878,7 @@ export default function ConteoInventario() {
       return
     }
     if (Number(item.cantidad || 0) === 0 &&
-        !window.confirm(`«${nombre}» tiene cantidad 0. Si ya existe en el inventario, su stock quedará en 0. ¿Enviar de todos modos?`)) {
+        !await confirmarAccion({ titulo: '¿Enviar con cantidad 0?', mensaje: `«${nombre}» tiene cantidad 0. Si ya existe en el inventario, su stock quedará en 0.`, peligro: true, textoConfirmar: 'Enviar' })) {
       return
     }
     setEnviandoFilaId(id)
@@ -857,7 +893,8 @@ export default function ConteoInventario() {
       return
     }
     setEnviadosIds((prev) => new Set(prev).add(id))
-    if (r.estado === 'creado') setItems((prev) => prev.map((i) => (i.id === id ? { ...i, producto_id: r.productoId } : i)))
+    if (r.productoId && !item.producto_id) setItems((prev) => prev.map((i) => (i.id === id ? { ...i, producto_id: r.productoId } : i)))
+    if (r.aviso) toast.warning('Revisa esto', { description: r.aviso, duration: 15000 })
     toast.success(r.estado === 'creado' ? 'Producto nuevo creado en el inventario' : 'Inventario actualizado', {
       description: `${nombre} · stock ${item.cantidad}${r.reactivado ? ' · lo saqué de la papelera' : ''}`,
     })
@@ -868,26 +905,40 @@ export default function ConteoInventario() {
       toast.error('No hay productos en este conteo')
       return
     }
-    const confirmar = window.confirm(
-      `Esto va a actualizar el stock de ${items.length} producto(s) en tu inventario real. ¿Continuar?`
-    )
+    const confirmar = await confirmarAccion({
+      titulo: '¿Enviar todo al inventario?',
+      mensaje: `Esto va a actualizar el stock de ${items.length} producto(s) en tu inventario real.`,
+      textoConfirmar: 'Enviar todo',
+    })
     if (!confirmar) return
 
     setEnviando(true)
+    setProgresoEnvio({ hechas: 0, total: items.length })
     let actualizados = 0
     let creados = 0
     let reactivados = 0
     let omitidos = 0
     const errores = []
-    const vinculos = {} // id de fila del conteo -> id del producto recién creado
+    const vinculos = {} // id de fila del conteo -> id del producto enlazado
+    const avisos = []
 
-    for (const item of items) {
-      const r = await enviarUnItem(item)
-      if (r.estado === 'actualizado') { actualizados++; if (r.reactivado) reactivados++ }
-      else if (r.estado === 'creado') { creados++; vinculos[item.id] = r.productoId }
-      else if (r.estado === 'omitido') omitidos++
-      else errores.push(r.mensaje)
+    try {
+      const resultados = await enviarFilasConteo(items, {
+        onProgreso: (hechas, total) => setProgresoEnvio({ hechas, total }),
+      })
+      for (const { item, r } of resultados) {
+        if (r.aviso) avisos.push(r.aviso)
+        if (r.productoId && !item.producto_id) vinculos[item.id] = r.productoId
+        if (r.estado === 'actualizado') { actualizados++; if (r.reactivado) reactivados++ }
+        else if (r.estado === 'creado') { creados++ }
+        else if (r.estado === 'omitido') omitidos++
+        else if (r.estado === 'conflicto') errores.push(r.mensaje)
+        else errores.push(r.mensaje)
+      }
+    } catch (e) {
+      errores.push(e?.message || 'Error de conexión')
     }
+    setProgresoEnvio(null)
 
     if (Object.keys(vinculos).length > 0) {
       setItems((prev) => prev.map((i) => (vinculos[i.id] ? { ...i, producto_id: vinculos[i.id] } : i)))
@@ -922,6 +973,7 @@ export default function ConteoInventario() {
         (reactivados > 0 ? `, ${reactivados} sacado(s) de la papelera` : '') +
         (omitidos > 0 ? `, ${omitidos} fila(s) vacía(s) omitida(s)` : ''),
     })
+    if (avisos.length > 0) toast.warning(`${avisos.length} aviso(s) para revisar`, { description: avisos.slice(0, 3).join(' · '), duration: 20000 })
     setEnviando(false)
     volverALista()
   }
@@ -949,12 +1001,12 @@ export default function ConteoInventario() {
   if (!conteoActivo) {
     return (
       <div className="w-full">
-        <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+        <div className="flex items-center justify-between mb-5 flex-wrap gap-3 cab-movil">
           <div>
-            <h1 className="text-2xl font-bold text-neutral-900">Conteo de inventario</h1>
-            <p className="text-sm text-neutral-500 mt-1">Para los días que haces inventario general</p>
+            <h1 className="titulo-pagina">Conteo de inventario</h1>
+            <p className="subtitulo-pagina">Para los días que haces inventario general</p>
           </div>
-          <Button onClick={crearConteo} className="bg-neutral-900 hover:bg-neutral-800">
+          <Button onClick={crearConteo}>
             <Plus size={16} className="mr-1" /> Nuevo conteo
           </Button>
         </div>
@@ -962,7 +1014,7 @@ export default function ConteoInventario() {
         {cargando ? (
           <p className="text-sm text-neutral-500">Cargando...</p>
         ) : conteos.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-neutral-200 p-8 text-center">
+          <div className="tarjeta p-8 text-center">
             <ClipboardList size={26} className="text-neutral-300 mx-auto mb-2" />
             <p className="text-sm text-neutral-500">Todavía no has hecho ningún conteo.</p>
           </div>
@@ -972,11 +1024,11 @@ export default function ConteoInventario() {
               <div
                 key={c.id}
                 onClick={() => abrirConteo(c)}
-                className="w-full bg-white rounded-2xl border border-neutral-200 p-4 flex items-center justify-between hover:border-primary-300 text-left cursor-pointer"
+                className="w-full tarjeta p-4 flex items-center justify-between hover:border-primary-300 text-left cursor-pointer"
               >
                 <div>
                   <p className="text-sm font-semibold text-neutral-800">{c.nombre}</p>
-                  <p className="text-xs text-neutral-400">{new Date(c.creado_en).toLocaleString('es-GT')}</p>
+                  <p className="text-xs text-neutral-500">{new Date(c.creado_en).toLocaleString('es-GT')}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
@@ -986,7 +1038,7 @@ export default function ConteoInventario() {
                   </span>
                   <button
                     onClick={(e) => eliminarConteo(e, c)}
-                    className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                    className="hidden md:flex icon-btn icon-btn-danger"
                     title="Enviar a la papelera"
                   >
                     <Trash2 size={15} />
@@ -1003,29 +1055,32 @@ export default function ConteoInventario() {
   // ============ VISTA: CONTEO ACTIVO (tabla tipo Excel) ============
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3 cab-movil">
         <div>
-          <button onClick={volverALista} className="text-xs text-neutral-400 hover:text-neutral-600 mb-1">← Volver</button>
-          <h1 className="text-xl font-bold text-neutral-900">{conteoActivo.nombre}</h1>
+          <button onClick={volverALista} className="text-xs text-neutral-500 hover:text-neutral-600 mb-1">← Volver</button>
+          <h1 className="font-display text-xl font-bold tracking-tight text-neutral-900">{conteoActivo.nombre}</h1>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <Button onClick={abrirModalEscaneo} className="bg-neutral-900 hover:bg-neutral-800">
+        <div className="flex gap-2 flex-wrap grid-movil">
+          <Button onClick={abrirModalEscaneo}>
             <Plus size={16} className="mr-1" /> Escanear producto
           </Button>
-          <Button onClick={() => setModalOFF(true)} variant="outline" className="border-neutral-200" title="Buscar fotos y nombres de todo el conteo en Open Food Facts">
+          <Button onClick={() => setModalOFF(true)} variant="outline" title="Buscar fotos y nombres de todo el conteo en Open Food Facts">
             <Globe size={16} className="mr-1.5" /> Open Food Facts
           </Button>
-          <Button onClick={descargarExcel} variant="outline" className="border-neutral-200">
+          <Button onClick={descargarExcel} variant="outline">
             <Download size={16} className="mr-1.5" /> Descargar Excel
           </Button>
-          <Button onClick={enviarAInventario} disabled={enviando} className="bg-primary-700 hover:bg-primary-800">
-            <Send size={16} className="mr-1.5" /> {enviando ? 'Enviando...' : 'Enviar a inventario'}
+          <Button onClick={enviarSoloDatos} disabled={enviando || enviandoDatos} variant="outline" title="Manda a inventario solo las filas con nombre y precio de venta, sin tocar el stock ni cerrar el conteo">
+            <Send size={16} className="mr-1.5" /> {enviandoDatos ? `Enviando ${progresoEnvio ? `${progresoEnvio.hechas}/${progresoEnvio.total}` : '...'}` : 'Enviar precios (sin stock)'}
+          </Button>
+          <Button onClick={enviarAInventario} disabled={enviando || enviandoDatos} variant="confirm">
+            <PackageCheck size={16} className="mr-1.5" /> {enviando ? `Enviando ${progresoEnvio ? `${progresoEnvio.hechas}/${progresoEnvio.total}` : '...'}` : 'Enviar todo y cerrar'}
           </Button>
         </div>
       </div>
 
       {hayDuplicados && (
-        <div className="flex items-center gap-2 bg-tertiary-50 text-tertiary-600 text-sm rounded-xl px-4 py-2.5 mb-4">
+        <div className="flex items-center gap-2 bg-tertiary-50 text-tertiary-600 text-sm rounded-card px-4 py-2.5 mb-4">
           <AlertTriangle size={15} />
           Hay filas con código o nombre repetido — están resaltadas en la tabla.
         </div>
@@ -1041,21 +1096,21 @@ export default function ConteoInventario() {
       />
 
       {/* BUSCADOR DE LA TABLA */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+      <div className="flex flex-wrap items-center gap-2 mb-3 grid-movil">
+        <div className="relative flex-1 min-w-[220px] ancho-total">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
           <Input
-            placeholder="Buscar en este conteo por nombre, código, categoría o proveedor..."
+            data-buscar placeholder="Buscar en este conteo por nombre, código, categoría o proveedor..."
             value={busquedaFilas}
             onChange={(e) => setBusquedaFilas(e.target.value)}
-            className="pl-9 pr-9 rounded-md bg-white"
+            className="pl-9 pr-9"
           />
           {busquedaFilas && (
             <button
               type="button"
               onClick={() => setBusquedaFilas('')}
               aria-label="Borrar búsqueda"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-700"
             >
               <X size={16} />
             </button>
@@ -1064,8 +1119,8 @@ export default function ConteoInventario() {
         <button
           type="button"
           onClick={() => setSoloSinCategoria((v) => !v)}
-          className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
-            soloSinCategoria ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+          className={`chip ${
+            soloSinCategoria ? 'chip-on' : 'chip-off'
           }`}
         >
           Sin categoría
@@ -1073,8 +1128,8 @@ export default function ConteoInventario() {
         <button
           type="button"
           onClick={() => setSoloSinFoto((v) => !v)}
-          className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
-            soloSinFoto ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+          className={`chip ${
+            soloSinFoto ? 'chip-on' : 'chip-off'
           }`}
         >
           Sin foto
@@ -1083,50 +1138,49 @@ export default function ConteoInventario() {
           <button
             type="button"
             onClick={() => setSoloRepetidos((v) => !v)}
-            className={`h-9 px-3 rounded-md border text-sm font-medium transition-colors ${
-              soloRepetidos ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
+            className={`ancho-total chip ${
+              soloRepetidos ? 'chip-on' : 'chip-off'
             }`}
           >
             Solo repetidos
           </button>
         )}
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-neutral-500 ancho-total text-center">
           {hayFiltroFilas ? `Mostrando ${itemsVisibles.length} de ${items.length}` : `${items.length} producto(s)`}
         </span>
       </div>
 
       {hayFiltroFilas && itemsVisibles.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-3 rounded-md border border-primary-400 bg-primary-50 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 mb-3 rounded-control border border-primary-400 bg-primary-50 px-3 py-2">
           <span className="text-sm font-semibold text-neutral-800">A las {itemsVisibles.length} filas que ves, poner:</span>
-          <select
+          <Select
             value={masivoCategoria}
             onChange={(e) => {
               if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'masivo' }) }
               else setMasivoCategoria(e.target.value)
             }}
-            className="h-9 border border-neutral-300 rounded-md px-2 text-sm bg-white"
+            className="h-9 border px-2"
           >
             <option value="">Categoría…</option>
             {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             <option value="__nuevo__">+ Crear nueva categoría</option>
-          </select>
-          <select
+          </Select>
+          <Select
             value={masivoProveedor}
             onChange={(e) => {
               if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: 'masivo' }) }
               else setMasivoProveedor(e.target.value)
             }}
-            className="h-9 border border-neutral-300 rounded-md px-2 text-sm bg-white"
+            className="h-9 border px-2"
           >
             <option value="">Proveedor…</option>
             {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
             <option value="__nuevo__">+ Crear nuevo proveedor</option>
-          </select>
-          <Button
+          </Select>
+          <Button size="sm"
             type="button"
             onClick={aplicarMasivo}
             disabled={aplicandoMasivo || (!masivoCategoria && !masivoProveedor)}
-            className="h-9 bg-neutral-900 hover:bg-neutral-800"
           >
             {aplicandoMasivo ? 'Aplicando...' : `Aplicar a ${itemsVisibles.length}`}
           </Button>
@@ -1134,9 +1188,9 @@ export default function ConteoInventario() {
       )}
 
       {pantallaChica ? (
-        <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+        <div className="tarjeta overflow-hidden">
           {hayFiltroFilas && itemsVisibles.length === 0 && (
-            <p className="text-sm text-neutral-400 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
+            <p className="text-sm text-neutral-500 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
           )}
           {itemsVisibles.slice(0, filasMovilVisibles).map((i) => {
             const codigoDup = i.codigo_barras && codigosDuplicados.has(i.codigo_barras)
@@ -1156,11 +1210,11 @@ export default function ConteoInventario() {
                   <button
                     type="button"
                     onClick={() => abrirSubidaFotoFila(i.id)}
-                    className="w-14 h-14 rounded-lg bg-neutral-100 overflow-hidden flex items-center justify-center shrink-0"
+                    className="w-14 h-14 rounded-control bg-neutral-100 overflow-hidden flex items-center justify-center shrink-0"
                     aria-label="Tomar o cambiar foto"
                   >
                     {subiendoFotoFila === i.id ? (
-                      <Loader2 size={18} className="animate-spin text-neutral-400" />
+                      <Loader2 size={18} className="animate-spin text-neutral-500" />
                     ) : i.imagen_url ? (
                       <img referrerPolicy="no-referrer" src={i.imagen_url} alt="" className="w-full h-full object-cover" />
                     ) : (
@@ -1170,7 +1224,7 @@ export default function ConteoInventario() {
 
                   <button type="button" onClick={() => setFilaAbierta(abierta ? null : i.id)} className="flex-1 min-w-0 text-left">
                     <p className="text-[15px] font-semibold text-neutral-900 leading-snug break-words">
-                      {i.nombre || <span className="text-neutral-400 font-normal">Sin nombre</span>}
+                      {i.nombre || <span className="text-neutral-500 font-normal">Sin nombre</span>}
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-neutral-500">
                       <span className="font-bold text-neutral-700">× {i.cantidad ?? 0}</span>
@@ -1183,7 +1237,7 @@ export default function ConteoInventario() {
                     type="button"
                     onClick={() => setFilaAbierta(abierta ? null : i.id)}
                     aria-expanded={abierta}
-                    className="shrink-0 h-9 pl-2.5 pr-2 rounded-md border border-neutral-300 bg-white text-xs font-semibold text-neutral-700 flex items-center gap-0.5"
+                    className="shrink-0 h-9 pl-2.5 pr-2 rounded-control border border-neutral-300 bg-white text-xs font-semibold text-neutral-700 flex items-center gap-0.5"
                   >
                     {abierta ? 'Menos' : 'Más'}
                     {abierta ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -1215,7 +1269,7 @@ export default function ConteoInventario() {
 
                     <div className="col-span-2">
                       <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Cantidad</label>
-                      <div className="flex items-center h-12 border border-neutral-300 rounded-md bg-white overflow-hidden">
+                      <div className="flex items-center h-12 border border-neutral-300 rounded-control bg-white overflow-hidden">
                         <button type="button" onClick={() => sumarCantidadFila(i, -1)} className="w-14 h-full bg-neutral-100 active:bg-neutral-200 flex items-center justify-center">
                           <Minus size={18} />
                         </button>
@@ -1236,7 +1290,7 @@ export default function ConteoInventario() {
 
                     <div>
                       <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Categoría</label>
-                      <select
+                      <Select
                         value={i.categoria_id || ''}
                         onChange={(e) => {
                           if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: i.id }); return }
@@ -1248,11 +1302,11 @@ export default function ConteoInventario() {
                         <option value="">— Sin categoría —</option>
                         {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                         <option value="__nuevo__">+ Crear nueva…</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Proveedor</label>
-                      <select
+                      <Select
                         value={i.proveedor_id || ''}
                         onChange={(e) => {
                           if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: i.id }); return }
@@ -1264,7 +1318,7 @@ export default function ConteoInventario() {
                         <option value="">—</option>
                         {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                         <option value="__nuevo__">+ Crear nuevo…</option>
-                      </select>
+                      </Select>
                     </div>
 
                     <div>
@@ -1292,7 +1346,7 @@ export default function ConteoInventario() {
                       type="button"
                       onClick={() => enviarFila(i.id)}
                       disabled={enviandoFilaId === i.id}
-                      className={`h-11 rounded-md border text-sm font-semibold flex items-center justify-center gap-1.5 ${
+                      className={`h-11 rounded-control border text-sm font-semibold flex items-center justify-center gap-1.5 ${
                         enviadosIds.has(i.id) ? 'bg-primary-100 border-primary-400 text-primary-800' : 'bg-neutral-900 border-neutral-900 text-white'
                       }`}
                     >
@@ -1301,8 +1355,8 @@ export default function ConteoInventario() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { if (window.confirm(`¿Quitar «${i.nombre || 'esta fila'}» del conteo?`)) { eliminarFila(i.id); setFilaAbierta(null) } }}
-                      className="h-11 rounded-md border border-neutral-200 bg-white text-sm font-semibold text-tertiary-500 flex items-center justify-center gap-1.5"
+                      onClick={() => { eliminarFila(i.id); setFilaAbierta(null) }}
+                      className="h-11 rounded-control border border-neutral-200 bg-white text-sm font-semibold text-tertiary-500 flex items-center justify-center gap-1.5"
                     >
                       <Trash2 size={15} /> Quitar fila
                     </button>
@@ -1323,19 +1377,30 @@ export default function ConteoInventario() {
           )}
           <button
             onClick={agregarFilaVacia}
-            className="w-full text-xs text-neutral-400 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
+            className="w-full text-xs text-neutral-500 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
           >
             + Agregar fila en blanco
           </button>
         </div>
       ) : (
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
+      <div className="tarjeta overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-neutral-200 text-left text-xs text-neutral-400 uppercase">
+            <tr className="border-b border-neutral-200 text-left text-xs text-neutral-500 uppercase">
               <th className="p-2 w-12">Img</th>
               <th className="p-2 min-w-[130px]">Código</th>
-              <th className="p-2 min-w-[180px]">Nombre</th>
+              <th ref={thNombreRef} className="p-2 relative" style={{ width: anchoNombre, minWidth: anchoNombre }}>
+                Nombre
+                {/* Arrastra el borde para ensanchar la columna (doble clic: tamaño normal) */}
+                <span
+                  onPointerDown={iniciarArrastreNombre}
+                  onDoubleClick={() => setAnchoNombre(220)}
+                  title="Arrastra para ensanchar la columna Nombre"
+                  className="absolute top-1 bottom-1 -right-2 w-4 cursor-col-resize flex items-center justify-center group z-10 touch-none"
+                >
+                  <span className="w-[3px] h-full rounded-full bg-neutral-300 group-hover:bg-neutral-900" />
+                </span>
+              </th>
               <th className="p-2 min-w-[150px]">Categoría</th>
               <th className="p-2 min-w-[140px]">Proveedor</th>
               <th className="p-2 min-w-[100px]">Compra</th>
@@ -1360,11 +1425,11 @@ export default function ConteoInventario() {
                     <button
                       type="button"
                       onClick={() => abrirSubidaFotoFila(i.id)}
-                      className="w-9 h-9 rounded-lg bg-neutral-100 overflow-hidden flex items-center justify-center relative hover:opacity-80"
+                      className="w-9 h-9 rounded-control bg-neutral-100 overflow-hidden flex items-center justify-center relative hover:opacity-80"
                       title="Tomar o cambiar foto"
                     >
                       {subiendoFotoFila === i.id ? (
-                        <Loader2 size={14} className="animate-spin text-neutral-400" />
+                        <Loader2 size={14} className="animate-spin text-neutral-500" />
                       ) : i.imagen_url ? (
                         <img referrerPolicy="no-referrer" src={i.imagen_url} className="w-full h-full object-cover" />
                       ) : (
@@ -1383,40 +1448,41 @@ export default function ConteoInventario() {
                   <td className="p-1.5">
                     <input
                       value={i.nombre || ''}
+                      title={i.nombre || ''}
                       onChange={(e) => actualizarCampoLocal(i.id, 'nombre', e.target.value)}
                       onBlur={(e) => guardarCampo(i.id, 'nombre', e.target.value)}
                       className={`w-full text-xs border rounded px-2 py-1.5 ${nombreDup ? 'border-tertiary-400' : 'border-neutral-200'}`}
                     />
                   </td>
                   <td className="p-1.5">
-                    <select
+                    <Select
                       value={i.categoria_id || ''}
                       onChange={(e) => {
                         if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: i.id }); return }
                         actualizarCampoLocal(i.id, 'categoria_id', e.target.value || null)
                         guardarCampo(i.id, 'categoria_id', e.target.value || null)
                       }}
-                      className={`w-full text-xs border rounded px-1.5 py-1.5 ${i.categoria_id ? 'border-neutral-200' : 'border-dashed border-neutral-300 text-neutral-400'}`}
+                      className={`w-full text-xs border rounded px-1.5 py-1.5 ${i.categoria_id ? 'border-neutral-200' : 'border-dashed border-neutral-300 text-neutral-500'}`}
                     >
                       <option value="">— Sin categoría —</option>
                       {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                       <option value="__nuevo__">+ Crear nueva…</option>
-                    </select>
+                    </Select>
                   </td>
                   <td className="p-1.5">
-                    <select
+                    <Select
                       value={i.proveedor_id || ''}
                       onChange={(e) => {
                         if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: i.id }); return }
                         actualizarCampoLocal(i.id, 'proveedor_id', e.target.value || null)
                         guardarCampo(i.id, 'proveedor_id', e.target.value || null)
                       }}
-                      className="w-full text-xs border border-neutral-200 rounded px-1.5 py-1.5"
+                      className="w-full text-xs border px-1.5 py-1.5"
                     >
                       <option value="">—</option>
                       {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                       <option value="__nuevo__">+ Crear nuevo…</option>
-                    </select>
+                    </Select>
                   </td>
                   <td className="p-1.5">
                     <input
@@ -1451,7 +1517,7 @@ export default function ConteoInventario() {
                       onClick={() => enviarFila(i.id)}
                       disabled={enviandoFilaId === i.id}
                       title={enviadosIds.has(i.id) ? 'Ya enviado. Presiona para volver a enviar' : 'Enviar solo este producto al inventario'}
-                      className={`inline-flex items-center gap-1 h-7 px-2 rounded-md border text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1 h-7 px-2 rounded-control border text-xs font-semibold transition-colors ${
                         enviadosIds.has(i.id)
                           ? 'bg-primary-100 border-primary-400 text-primary-800'
                           : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50'
@@ -1471,12 +1537,12 @@ export default function ConteoInventario() {
         </table>
 
         {hayFiltroFilas && itemsVisibles.length === 0 && (
-          <p className="text-sm text-neutral-400 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
+          <p className="text-sm text-neutral-500 text-center py-8">No hay productos que coincidan con la búsqueda.</p>
         )}
 
         <button
           onClick={agregarFilaVacia}
-          className="w-full text-xs text-neutral-400 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
+          className="w-full text-xs text-neutral-500 hover:text-neutral-600 py-2.5 border-t border-neutral-100"
         >
           + Agregar fila en blanco
         </button>
@@ -1485,7 +1551,7 @@ export default function ConteoInventario() {
 
       {/* CREAR CATEGORÍA / PROVEEDOR NUEVO */}
       <Dialog open={!!modalNuevo} onOpenChange={(a) => { if (!a) { setModalNuevo(null); setNombreNuevo('') } }}>
-        <DialogContent className="rounded-2xl sm:max-w-sm">
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>{modalNuevo?.tipo === 'categoria' ? 'Nueva categoría' : 'Nuevo proveedor'}</DialogTitle>
           </DialogHeader>
@@ -1499,10 +1565,10 @@ export default function ConteoInventario() {
             />
             <p className="text-xs text-neutral-500">Si ya existe una con ese nombre, se usa esa y no se duplica.</p>
             <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant="outline" onClick={() => { setModalNuevo(null); setNombreNuevo('') }} className="border-neutral-200">
+              <Button type="button" variant="outline" onClick={() => { setModalNuevo(null); setNombreNuevo('') }}>
                 Cancelar
               </Button>
-              <Button type="button" onClick={crearNuevoDesdeTabla} disabled={guardandoNuevo} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button type="button" onClick={crearNuevoDesdeTabla} disabled={guardandoNuevo}>
                 {guardandoNuevo ? 'Guardando...' : 'Crear'}
               </Button>
             </div>
@@ -1512,7 +1578,7 @@ export default function ConteoInventario() {
 
       {/* MODAL OPEN FOOD FACTS (todo el conteo) */}
       <Dialog open={modalOFF} onOpenChange={cerrarModalOFF}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Buscar en Open Food Facts</DialogTitle>
           </DialogHeader>
@@ -1532,7 +1598,7 @@ export default function ConteoInventario() {
             </label>
 
             {offProgreso.total > 0 && (
-              <div className="rounded-md bg-neutral-50 border border-neutral-200 p-3">
+              <div className="rounded-control bg-neutral-50 border border-neutral-200 p-3">
                 <div className="flex justify-between text-xs text-neutral-500 mb-1.5">
                   <span>{offProgreso.hechos} de {offProgreso.total}</span>
                   <span>{Math.round((offProgreso.hechos / offProgreso.total) * 100)}%</span>
@@ -1551,21 +1617,21 @@ export default function ConteoInventario() {
 
             <div className="grid grid-cols-2 gap-2">
               {offCorriendo ? (
-                <Button type="button" variant="outline" onClick={() => { offDetenerRef.current = true }} className="col-span-2 border-neutral-200">
+                <Button type="button" variant="outline" onClick={() => { offDetenerRef.current = true }} className="col-span-2">
                   Detener
                 </Button>
               ) : (
                 <>
-                  <Button type="button" variant="outline" onClick={() => cerrarModalOFF(false)} className="border-neutral-200">
+                  <Button type="button" variant="outline" onClick={() => cerrarModalOFF(false)}>
                     Cerrar
                   </Button>
-                  <Button type="button" onClick={correrBusquedaOFF} className="bg-neutral-900 hover:bg-neutral-800">
+                  <Button type="button" onClick={correrBusquedaOFF}>
                     {offProgreso.hechos > 0 ? 'Volver a buscar' : 'Empezar'}
                   </Button>
                 </>
               )}
             </div>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-neutral-500">
               Al terminar, usa el botón «Sin foto» de arriba de la tabla para ver los que Open Food Facts no tiene.
             </p>
           </div>
@@ -1574,7 +1640,7 @@ export default function ConteoInventario() {
 
       {/* MODAL ESCANEO */}
       <Dialog open={modalEscaneo} onOpenChange={setModalEscaneo}>
-        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{sumaPendiente ? 'Ya está en el conteo' : mostrarFormulario ? 'Confirmar producto' : 'Escanear producto'}</DialogTitle>
           </DialogHeader>
@@ -1590,7 +1656,7 @@ export default function ConteoInventario() {
               return (
                 <div className="grid gap-4 mt-1 max-h-[75vh] overflow-y-auto pr-0.5">
                   <div className="flex items-center gap-3">
-                    <div className="w-14 h-14 rounded-md overflow-hidden bg-neutral-100 flex items-center justify-center shrink-0">
+                    <div className="w-14 h-14 rounded-control overflow-hidden bg-neutral-100 flex items-center justify-center shrink-0">
                       {fila.imagen_url ? (
                         <img referrerPolicy="no-referrer" src={fila.imagen_url} alt="" className="w-full h-full object-cover" />
                       ) : (
@@ -1603,7 +1669,7 @@ export default function ConteoInventario() {
                     </div>
                   </div>
 
-                  <div className="rounded-md bg-neutral-50 border border-neutral-200 px-3 py-2.5 text-sm text-neutral-700">
+                  <div className="rounded-control bg-neutral-50 border border-neutral-200 px-3 py-2.5 text-sm text-neutral-700">
                     Ya hay <span className="font-bold text-neutral-900">{hay}</span> contado(s) de este producto en esta lista.
                     {sumaPendiente.nota && <p className="text-xs text-neutral-500 mt-0.5">{sumaPendiente.nota}</p>}
                   </div>
@@ -1614,8 +1680,8 @@ export default function ConteoInventario() {
                         key={m}
                         type="button"
                         onClick={() => cambiarModoSuma(m)}
-                        className={`h-9 rounded-md text-sm font-semibold border ${
-                          modo === m ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                        className={`chip ${
+                          modo === m ? 'chip-on' : 'chip-off'
                         }`}
                       >
                         {etiqueta}
@@ -1627,7 +1693,7 @@ export default function ConteoInventario() {
                     <label className="block text-xs font-medium text-neutral-500 mb-1">
                       {modo === 'sumar' ? '¿Cuántos más agregar?' : modo === 'restar' ? '¿Cuántos quitar?' : 'Cantidad total correcta'}
                     </label>
-                    <div className="flex items-center h-12 border border-neutral-300 rounded-md bg-white overflow-hidden">
+                    <div className="flex items-center h-12 border border-neutral-300 rounded-control bg-white overflow-hidden">
                       <button
                         type="button"
                         onClick={() => cambiarCantidadSuma(sumaPendiente.cantidad - 1)}
@@ -1660,8 +1726,8 @@ export default function ConteoInventario() {
                             key={n}
                             type="button"
                             onClick={() => cambiarCantidadSuma(n)}
-                            className={`flex-1 h-8 rounded-md text-sm font-semibold border ${
-                              sumaPendiente.cantidad === n ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                            className={`chip flex-1 ${
+                              sumaPendiente.cantidad === n ? 'chip-on' : 'chip-off'
                             }`}
                           >
                             {n}
@@ -1689,14 +1755,14 @@ export default function ConteoInventario() {
                       Editar datos del producto
                     </button>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2.5 rounded-md border border-neutral-200 p-3 bg-neutral-50">
+                    <div className="grid grid-cols-2 gap-2.5 rounded-control border border-neutral-200 p-3 bg-neutral-50">
                       <div className="col-span-2">
                         <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Nombre</label>
                         <input value={sumaPendiente.edit.nombre} onChange={(e) => cambiarCampoEdicionSuma('nombre', e.target.value)} className={campoE} />
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Categoría</label>
-                        <select
+                        <Select
                           value={sumaPendiente.edit.categoria_id}
                           onChange={(e) => {
                             if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'suma' }); return }
@@ -1707,11 +1773,11 @@ export default function ConteoInventario() {
                           <option value="">— Sin categoría —</option>
                           {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                           <option value="__nuevo__">+ Crear nueva…</option>
-                        </select>
+                        </Select>
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Proveedor</label>
-                        <select
+                        <Select
                           value={sumaPendiente.edit.proveedor_id}
                           onChange={(e) => {
                             if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'proveedor', destino: 'suma' }); return }
@@ -1722,7 +1788,7 @@ export default function ConteoInventario() {
                           <option value="">—</option>
                           {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                           <option value="__nuevo__">+ Crear nuevo…</option>
-                        </select>
+                        </Select>
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Precio compra</label>
@@ -1736,10 +1802,10 @@ export default function ConteoInventario() {
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
-                    <Button type="button" variant="outline" onClick={() => setSumaPendiente(null)} className="border-neutral-200">
+                    <Button type="button" variant="outline" onClick={() => setSumaPendiente(null)}>
                       Cancelar
                     </Button>
-                    <Button type="button" onClick={confirmarSuma} disabled={guardandoSuma} className="bg-neutral-900 hover:bg-neutral-800">
+                    <Button type="button" onClick={confirmarSuma} disabled={guardandoSuma}>
                       {guardandoSuma ? 'Guardando...' : sumaPendiente.edit ? 'Guardar' : modo === 'sumar' ? 'Sumar' : modo === 'restar' ? 'Restar' : 'Corregir'}
                     </Button>
                   </div>
@@ -1752,17 +1818,13 @@ export default function ConteoInventario() {
               <div className="flex gap-2 mb-2">
                 <button
                   onClick={() => setPestanaEscaneo('camara')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium rounded-md py-2 ${
-                    pestanaActual === 'camara' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500'
-                  }`}
+                  className={`chip flex-1 ${pestanaActual === 'camara' ? 'chip-on' : 'chip-off'}`}
                 >
                   <Camera size={14} /> Cámara
                 </button>
                 <button
                   onClick={() => { setPestanaEscaneo('teclado'); setTimeout(() => inputManualRef.current?.focus(), 50) }}
-                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium rounded-md py-2 ${
-                    pestanaActual === 'teclado' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500'
-                  }`}
+                  className={`chip flex-1 ${pestanaActual === 'teclado' ? 'chip-on' : 'chip-off'}`}
                 >
                   <Keyboard size={14} /> Teclado / Lector
                 </button>
@@ -1781,7 +1843,7 @@ export default function ConteoInventario() {
                     onChange={(e) => setCodigoManual(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && procesarCodigo(codigoManual)}
                   />
-                  <Button onClick={() => procesarCodigo(codigoManual)} disabled={procesandoCodigo} className="bg-neutral-900 hover:bg-neutral-800">
+                  <Button onClick={() => procesarCodigo(codigoManual)} disabled={procesandoCodigo}>
                     {procesandoCodigo ? <span className="flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Buscando...</span> : 'Agregar'}
                   </Button>
                 </div>
@@ -1790,7 +1852,7 @@ export default function ConteoInventario() {
           ) : (
             <form onSubmit={confirmarFormulario} className="grid gap-3 mt-1">
               <div className="flex flex-col items-center gap-2">
-                <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 flex items-center justify-center">
+                <div className="w-20 h-20 rounded-card overflow-hidden bg-neutral-100 flex items-center justify-center">
                   {formActual.imagen_url ? (
                     <img referrerPolicy="no-referrer" src={formActual.imagen_url} alt="Producto" className="w-full h-full object-cover" />
                   ) : (
@@ -1814,7 +1876,7 @@ export default function ConteoInventario() {
                   {subiendoFoto ? 'Subiendo...' : formActual.imagen_url ? 'Cambiar foto' : 'Tomar o subir foto'}
                 </button>
               </div>
-              <p className="text-xs text-neutral-400 text-center">Código: {formActual.codigo_barras}</p>
+              <p className="text-xs text-neutral-500 text-center">Código: {formActual.codigo_barras}</p>
 
               <div>
                 <label className="block text-xs font-medium text-neutral-500 mb-1">Nombre *</label>
@@ -1828,35 +1890,35 @@ export default function ConteoInventario() {
 
               <div>
                 <label className="block text-xs font-medium text-neutral-500 mb-1">Categoría</label>
-                <select
+                <Select
                   value={formActual.categoria_id || ''}
                   onChange={(e) => {
                     if (e.target.value === '__nuevo__') { setNombreNuevo(''); setModalNuevo({ tipo: 'categoria', destino: 'form' }) }
                     else actualizarCampoForm('categoria_id', e.target.value)
                   }}
-                  className="w-full border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                  className="w-full border py-2 text-neutral-700"
                 >
                   <option value="">— Sin categoría —</option>
                   {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   <option value="__nuevo__">+ Crear nueva categoría</option>
-                </select>
+                </Select>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-neutral-500 mb-1">Proveedor</label>
                 {!creandoProveedor ? (
-                  <select
+                  <Select
                     value={formActual.proveedor_id}
                     onChange={(e) => {
                       if (e.target.value === '__nuevo__') setCreandoProveedor(true)
                       else actualizarCampoForm('proveedor_id', e.target.value)
                     }}
-                    className="w-full border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+                    className="w-full border py-2 text-neutral-700"
                   >
                     <option value="">— Sin proveedor —</option>
                     {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                     <option value="__nuevo__">+ Crear nuevo proveedor</option>
-                  </select>
+                  </Select>
                 ) : (
                   <div className="flex gap-2">
                     <Input
@@ -1870,7 +1932,7 @@ export default function ConteoInventario() {
                       type="button"
                       onClick={crearProveedorRapido}
                       disabled={guardandoProveedor}
-                      className="bg-neutral-900 hover:bg-neutral-800 shrink-0"
+                      className="shrink-0"
                     >
                       {guardandoProveedor ? '...' : 'Crear'}
                     </Button>
@@ -1911,7 +1973,7 @@ export default function ConteoInventario() {
                   <button
                     type="button"
                     onClick={() => ajustarCantidadForm(-1)}
-                    className="w-10 h-10 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                    className="icon-btn icon-btn-soft"
                   >
                     <Minus size={16} />
                   </button>
@@ -1920,12 +1982,12 @@ export default function ConteoInventario() {
                     min="1"
                     value={formActual.cantidad}
                     onChange={(e) => actualizarCampoForm('cantidad', parseInt(e.target.value) || 1)}
-                    className="flex-1 text-center border border-neutral-200 rounded-lg py-2 text-sm"
+                    className="flex-1 text-center border border-neutral-200 rounded-control py-2 text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => ajustarCantidadForm(1)}
-                    className="w-10 h-10 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                    className="icon-btn icon-btn-soft"
                   >
                     <Plus size={16} />
                   </button>
@@ -1933,7 +1995,7 @@ export default function ConteoInventario() {
               </div>
 
               <div className="flex flex-col gap-2 mt-1">
-                <Button type="submit" disabled={guardandoFormulario} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+                <Button type="submit" disabled={guardandoFormulario} className="w-full">
                   {guardandoFormulario ? 'Agregando...' : 'Agregar a la lista'}
                 </Button>
                 <Button type="button" variant="outline" onClick={cancelarFormulario} className="w-full">

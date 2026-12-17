@@ -152,14 +152,14 @@ export default function EscanerCamara({ activo, onDetectado }) {
   return (
     <div>
       <div className="relative">
-        <div ref={contenedorRef} className="w-full rounded-xl overflow-hidden bg-neutral-900 min-h-[220px]" />
+        <div ref={contenedorRef} className="w-full rounded-card overflow-hidden bg-neutral-900 min-h-[220px]" />
 
         {linternaDisponible && (
           <button
             type="button"
             onClick={alternarLinterna}
-            className={`absolute bottom-3 right-3 w-10 h-10 rounded-md flex items-center justify-center shadow-md transition-colors ${
-              linternaEncendida ? 'bg-primary-400 text-neutral-900' : 'bg-white/90 text-neutral-700'
+            className={`absolute bottom-3 right-3 w-10 h-10 rounded-control flex items-center justify-center shadow-md transition-colors ${
+              linternaEncendida ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-700'
             }`}
           >
             {linternaEncendida ? <Flashlight size={18} /> : <FlashlightOff size={18} />}
@@ -168,7 +168,7 @@ export default function EscanerCamara({ activo, onDetectado }) {
       </div>
 
       {cargando && !error && (
-        <p className="text-xs text-neutral-400 mt-2 text-center">Abriendo cámara...</p>
+        <p className="text-xs text-neutral-500 mt-2 text-center">Abriendo cámara...</p>
       )}
 
       {error && (

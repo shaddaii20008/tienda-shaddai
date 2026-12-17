@@ -4,42 +4,40 @@ import { Card } from '@/components/ui/card'
 import { ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { motion } from 'framer-motion'
 
+// Caja de icono en pastel (menta, gris, rosa, blanco) como en la guía
 const iconBg = {
-  green: 'bg-primary-50 text-primary-600',
-  blue: 'bg-secondary-100 text-secondary-400',
-  purple: 'bg-tertiary-50 text-tertiary-500',
-  orange: 'bg-neutral-100 text-neutral-600',
+  green: 'bg-success-50/80 text-success-500',
+  blue: 'bg-secondary-100/90 text-neutral-700',
+  purple: 'bg-tertiary-100/80 text-tertiary-500',
+  orange: 'bg-warning-50/90 text-warning-500',
 }
 
 export default function StatCard({ icon: Icon, label, value, change, changeLabel, color = 'green' }) {
   const isPositive = change >= 0
 
   return (
-    <motion.div
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.15 }}
-    >
-      <Card className="p-4 rounded-2xl border-neutral-200 shadow-[0_1px_2px_0_rgb(0_0_0_/_0.04)]">
-        <div className="flex items-start justify-between mb-1.5">
-          <span className="text-sm text-neutral-500 font-medium">{label}</span>
+    <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.15 }}>
+      <Card className="p-4 gap-1.5">
+        <div className="flex items-start justify-between">
+          <span className="text-[13px] text-neutral-600 font-medium">{label}</span>
           {Icon && (
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${iconBg[color]}`}>
-              <Icon size={18} />
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center ${iconBg[color] || iconBg.green}`}>
+              <Icon size={17} />
             </div>
           )}
         </div>
-        <div className="text-2xl font-bold text-neutral-900 mb-0.5">{value}</div>
+        <div className="cifra text-[1.7rem] leading-tight">{value}</div>
         {change !== undefined && (
           <div className="flex items-center gap-1 text-xs">
             {isPositive ? (
-              <ArrowUpRight size={14} className="text-primary-500" />
+              <ArrowUpRight size={14} className="text-success-500" />
             ) : (
               <ArrowDownRight size={14} className="text-tertiary-500" />
             )}
-            <span className={isPositive ? 'text-primary-600 font-semibold' : 'text-tertiary-600 font-semibold'}>
+            <span className={isPositive ? 'text-success-500 font-semibold' : 'text-tertiary-500 font-semibold'}>
               {isPositive ? '+' : ''}{change}%
             </span>
-            <span className="text-neutral-400">{changeLabel}</span>
+            <span className="text-neutral-500">{changeLabel}</span>
           </div>
         )}
       </Card>

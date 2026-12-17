@@ -13,9 +13,14 @@ import { colorAvatar, inicialDe } from '@/lib/avatarColor'
 import { useDatos } from '@/lib/DatosContext'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
-import { Search, Plus, Minus, X, ShoppingBag, Loader2, PackagePlus, Camera, Tag, XCircle, ListChecks, Check } from 'lucide-react'
+import { Search, Plus, Minus, X, ShoppingBag, Loader2, PackagePlus, Camera, Tag, XCircle, ListChecks, Check, Star, Pencil, Trash2, Banknote, Users, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { useConfirmar } from '@/components/ConfirmDialog'
+import ProductoModal from '@/components/ProductoModal'
+import RecargaModal from '@/components/RecargaModal'
+import { enviarItemConteo, buscarEnConteoAbierto, normalizarNombre } from '@/lib/conteoAInventario'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
@@ -23,6 +28,10 @@ import {
 function ticketVacio(id) {
   return { id, carrito: [], tipoPago: 'contado', clienteId: '' }
 }
+
+// Al cobrar NO se abre el recibo para imprimir (la impresión queda solo en el historial de ventas).
+// Si algún día quieres volver a verlo al cobrar, cambia esto a true.
+const RECIBO_AL_VENDER = false
 
 const CLAVE_TICKETS = 'shaddai_tickets_ventas'
 const CLAVE_SIGUIENTE_ID = 'shaddai_tickets_siguiente_id'
@@ -55,18 +64,93 @@ function formComunVacio() {
 
 // Columnas de la lista de productos (en pantallas muy anchas aparece también la columna de código)
 const COLUMNAS_LISTA =
-  'grid grid-cols-[48px_minmax(0,1fr)_72px_52px_100px_88px] xl:grid-cols-[48px_120px_minmax(0,1fr)_72px_52px_100px_88px]'
+  'grid grid-cols-[52px_minmax(0,1fr)_84px_64px_104px_36px_92px]'
 
 function idUnico() {
   return (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now() + Math.random())
 }
 
+// Cuerpo del cobro: total grande, método de pago con iconos, efectivo recibido y vuelto.
+// Vive aparte para que "efectivo recibido" empiece vacío cada vez que se abre el cobro.
+function CobroCuerpo({ total, tipoPago, onTipoPago, children }) {
+  const [recibido, setRecibido] = useState('')
+  const recibidoNum = parseFloat(recibido)
+  const vuelto = !isNaN(recibidoNum) ? recibidoNum - total : null
+  const metodo = (valor, Icono, titulo) => (
+    <button
+      type="button"
+      onClick={() => onTipoPago(valor)}
+      className={`h-20 rounded-[20px] border flex flex-col items-center justify-center gap-1.5 text-sm font-display font-semibold transition-colors ${
+        tipoPago === valor
+          ? 'bg-neutral-900 border-neutral-900 text-white'
+          : 'bg-white/70 border-white text-neutral-700 hover:bg-white'
+      }`}
+    >
+      <Icono size={22} className={tipoPago === valor ? 'text-white' : 'text-neutral-500'} />
+      {titulo}
+    </button>
+  )
+  return (
+    <div className="grid gap-4">
+      <div className="mosaico p-4 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-xs text-neutral-500">Total a cobrar</p>
+          <p className="font-display text-4xl font-bold tracking-tight text-neutral-900 leading-tight">Q{total.toFixed(2)}</p>
+        </div>
+        {tipoPago === 'contado' && vuelto !== null && vuelto >= 0 && (
+          <div className="text-right">
+            <p className="text-xs text-neutral-500">Cambio / Vuelto</p>
+            <p className="font-display text-2xl font-bold text-success-500">Q{vuelto.toFixed(2)}</p>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <p className="text-sm font-semibold text-neutral-800 mb-2">Método de pago</p>
+        <div className="grid grid-cols-2 gap-2.5">
+          {metodo('contado', Banknote, 'Efectivo')}
+          {metodo('credito', Users, 'A crédito')}
+        </div>
+      </div>
+
+      {tipoPago === 'contado' ? (
+        <div>
+          <label className="block text-xs font-medium text-neutral-500 mb-1">Efectivo recibido (opcional)</label>
+          <div className="flex gap-2">
+            <Input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              value={recibido}
+              onChange={(e) => setRecibido(e.target.value)}
+              placeholder={`Q${total.toFixed(2)}`}
+              className="flex-1 min-w-0 text-base"
+            />
+            <Button type="button" variant="outline" onClick={() => setRecibido(total.toFixed(2))}>Exacto</Button>
+            <Button type="button" variant="outline" onClick={() => setRecibido('100')}>Q100</Button>
+            <Button type="button" variant="outline" onClick={() => setRecibido('200')}>Q200</Button>
+          </div>
+          {vuelto !== null && vuelto < 0 && (
+            <p className="text-xs font-medium text-tertiary-500 mt-1.5">Falta Q{Math.abs(vuelto).toFixed(2)} para completar el total.</p>
+          )}
+        </div>
+      ) : (
+        children
+      )}
+    </div>
+  )
+}
+
 export default function Ventas() {
+  const confirmarAccion = useConfirmar()
   const { productos, cargarProductos, clientes, cargarClientes, categorias, cargarCategorias } = useDatos()
   const [busqueda, setBusqueda] = useState('')
-  const [filtroCategoria, setFiltroCategoria] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [modalConfirmarVenta, setModalConfirmarVenta] = useState(false)
+  const [productoEditando, setProductoEditando] = useState(null) // { producto, k }
+  const [sugerenciasConteo, setSugerenciasConteo] = useState([]) // filas del conteo (borrador) que coinciden con la búsqueda
+  const [pasandoConteoId, setPasandoConteoId] = useState(null)
+  const [recargaAbierta, setRecargaAbierta] = useState(false)
   const [ventaCompletada, setVentaCompletada] = useState(null)
   const [telefonoRecibo, setTelefonoRecibo] = useState('')
   const [modalCamara, setModalCamara] = useState(false)
@@ -77,7 +161,8 @@ export default function Ventas() {
   const [cantidadPendiente, setCantidadPendiente] = useState(1) // cuántas unidades llevar al elegir combo/individual
   const [cantidadesFila, setCantidadesFila] = useState({}) // cantidad a agregar por producto en la lista
   const [filasVisibles, setFilasVisibles] = useState(15) // cuántas filas se muestran (crece con «Ver más»)
-  const [ventasPorProducto, setVentasPorProducto] = useState({}) // para ordenar la lista inicial por lo más vendido
+  const [ventasPorProducto, setVentasPorProducto] = useState({}) // unidades vendidas HOY por producto: ordena la lista inicial
+  const ultimoAgregadoRef = useRef(null) // idCarrito del último producto agregado (para el atajo «+»)
   const [itemPrecioEditar, setItemPrecioEditar] = useState(null)
   const [nuevoPrecioInput, setNuevoPrecioInput] = useState('')
   const [tambienActualizarProducto, setTambienActualizarProducto] = useState(false)
@@ -112,13 +197,38 @@ export default function Ventas() {
   const [formComun, setFormComun] = useState(formComunVacio())
 
   const inputBusquedaRef = useRef(null)
+  const nombreComunRef = useRef(null)
+  const nombreNuevoRef = useRef(null)
+
+  // ===== DESTACADOS (tarjetas de acceso rápido, con estrella) =====
+  const [favoritos, setFavoritos] = useState([])
+  const [favoritosListos, setFavoritosListos] = useState(true) // false si falta correr el SQL
+  const [guardarComoDestacado, setGuardarComoDestacado] = useState(false)
 
   const ticketActivo = tickets.find((t) => t.id === ticketActivoId)
+
+  function cargarFavoritos() {
+    supabase
+      .from('ventas_favoritos')
+      .select('*')
+      .order('created_at', { ascending: true })
+      .then(({ data, error }) => {
+        if (error) {
+          setFavoritosListos(false)
+          return
+        }
+        setFavoritosListos(true)
+        setFavoritos(data || [])
+      })
+  }
 
   useEffect(() => {
     cargarProductos()
     cargarClientes()
     cargarCategorias()
+    cargarFavoritos()
+    // El cursor queda listo para escanear desde que se abre la pantalla
+    setTimeout(() => inputBusquedaRef.current?.focus(), 150)
 
     async function cargarCombos() {
       const { data } = await supabase.from('combos_producto').select('*').eq('activo', true)
@@ -131,16 +241,23 @@ export default function Ventas() {
     }
     cargarCombos()
 
-    // Total de unidades vendidas de SIEMPRE (no solo hoy) por producto, sin contar ventas anuladas.
-    // Se lee por páginas de 1000 filas porque Supabase entrega máximo 1000 por consulta.
+  }, [])
+
+  // Unidades vendidas HOY por producto (sin ventas anuladas): con esto se ordena el catálogo, lo más vendido del día arriba.
+  // Se vuelve a leer cada vez que se completa una venta. Supabase entrega máximo 1000 filas, por eso se lee por páginas.
+  useEffect(() => {
+    const inicioHoy = new Date()
+    inicioHoy.setHours(0, 0, 0, 0)
+    let vigente = true
     async function cargarMasVendidos() {
       const mapa = {}
       const TAM = 1000
-      for (let pagina = 0; pagina < 40; pagina++) {
+      for (let pagina = 0; pagina < 10; pagina++) {
         const { data, error } = await supabase
           .from('detalle_ventas')
-          .select('producto_id, cantidad, ventas!inner(anulada)')
+          .select('producto_id, cantidad, ventas!inner(anulada, fecha)')
           .eq('ventas.anulada', false)
+          .gte('ventas.fecha', inicioHoy.toISOString())
           .not('producto_id', 'is', null)
           .range(pagina * TAM, pagina * TAM + TAM - 1)
         if (error) return
@@ -149,10 +266,11 @@ export default function Ventas() {
         })
         if (!data || data.length < TAM) break
       }
-      setVentasPorProducto(mapa)
+      if (vigente) setVentasPorProducto(mapa)
     }
     cargarMasVendidos()
-  }, [])
+    return () => { vigente = false }
+  }, [ventaCompletada])
 
   // Cuando se abre el modal de cobro (o se cambia de caja), mostrar en el buscador
   // el nombre del cliente ya seleccionado para ese ticket, si tiene uno.
@@ -217,17 +335,51 @@ export default function Ventas() {
         return
       }
 
-      // F9: abrir confirmación antes de cobrar
-      if (e.key === 'F9') {
+      // F12 (y también F9): abrir confirmación antes de cobrar. Se bloquea el F12 del navegador (herramientas de desarrollo).
+      if (e.key === 'F12' || e.key === 'F9') {
         e.preventDefault()
         if (ticketActivo.carrito.length > 0) setModalConfirmarVenta(true)
         return
+      }
+
+      // «+» (también el + del teclado numérico): suma 1 al último producto que se agregó al ticket.
+      // Funciona con el cursor en el buscador (si está vacío) o fuera de cualquier campo, y sin ventanas abiertas.
+      if (e.key === '+' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const enBuscadorVacio = document.activeElement === inputBusquedaRef.current && !inputBusquedaRef.current?.value
+        const ventanaAbierta = !!document.querySelector('[role="dialog"][data-state="open"]')
+        if ((!enCampoTexto || enBuscadorVacio) && !ventanaAbierta) {
+          const carrito = ticketActivo.carrito
+          const objetivo = carrito.find((it) => it.idCarrito === ultimoAgregadoRef.current) || carrito[carrito.length - 1]
+          if (objetivo) {
+            e.preventDefault()
+            actualizarTicketActivo({
+              carrito: carrito.map((it) => it.idCarrito === objetivo.idCarrito ? { ...it, cantidad: it.cantidad + 1 } : it),
+            })
+            ultimoAgregadoRef.current = objetivo.idCarrito
+          }
+          return
+        }
       }
 
       // "/" enfoca el buscador, solo si no estás ya escribiendo en otro campo
       if (e.key === '/' && !enCampoTexto) {
         e.preventDefault()
         inputBusquedaRef.current?.focus()
+        return
+      }
+
+      // Lector de códigos SIEMPRE disponible: si no estás escribiendo en ningún campo
+      // y no hay ninguna ventana abierta, cualquier letra o número que llegue
+      // (el lector escribe muy rápido) se manda al buscador, sin tener que hacer clic.
+      const hayVentanaAbierta = !!document.querySelector('[role="dialog"][data-state="open"]')
+      const tipoActivo = document.activeElement?.tagName
+      const enSelect = tipoActivo === 'SELECT' || document.activeElement?.isContentEditable
+      if (
+        !enCampoTexto && !enSelect && !hayVentanaAbierta &&
+        !e.ctrlKey && !e.metaKey && !e.altKey &&
+        e.key.length === 1 && e.key !== ' '
+      ) {
+        inputBusquedaRef.current?.focus() // la letra que se está pulsando cae ya dentro del buscador
       }
     }
     window.addEventListener('keydown', manejarTeclado)
@@ -251,10 +403,10 @@ export default function Ventas() {
     setSiguienteId(siguienteId + 1)
   }
 
-  function cerrarTicket(id) {
+  async function cerrarTicket(id) {
     const ticket = tickets.find((t) => t.id === id)
     if (ticket && ticket.carrito.length > 0) {
-      const confirmar = window.confirm('Esta caja tiene productos sin cobrar. ¿Cerrarla de todas formas?')
+      const confirmar = await confirmarAccion({ titulo: '¿Cerrar esta caja?', mensaje: 'Tiene productos sin cobrar. Se perderán si la cierras.', peligro: true, textoConfirmar: 'Cerrar caja' })
       if (!confirmar) return
     }
     cerrarTicketSilencioso(id)
@@ -294,12 +446,14 @@ export default function Ventas() {
 
   function agregarUnidadIndividual(producto, cantidad = 1) {
     const existe = ticketActivo.carrito.find((item) => item.producto_id === producto.id && !item.comboId)
+    const idNuevo = idUnico()
+    ultimoAgregadoRef.current = existe ? existe.idCarrito : idNuevo
     const nuevoCarrito = existe
       ? ticketActivo.carrito.map((item) =>
           item.producto_id === producto.id && !item.comboId ? { ...item, cantidad: item.cantidad + cantidad } : item
         )
       : [...ticketActivo.carrito, {
-          idCarrito: idUnico(),
+          idCarrito: idNuevo,
           producto_id: producto.id,
           nombre: producto.nombre,
           precio_unitario: producto.precio_venta,
@@ -310,12 +464,14 @@ export default function Ventas() {
 
   function agregarCombo(producto, combo, cantidad = 1) {
     const existe = ticketActivo.carrito.find((item) => item.comboId === combo.id)
+    const idNuevo = idUnico()
+    ultimoAgregadoRef.current = existe ? existe.idCarrito : idNuevo
     const nuevoCarrito = existe
       ? ticketActivo.carrito.map((item) =>
           item.comboId === combo.id ? { ...item, cantidad: item.cantidad + cantidad } : item
         )
       : [...ticketActivo.carrito, {
-          idCarrito: idUnico(),
+          idCarrito: idNuevo,
           producto_id: producto.id,
           nombre: `${producto.nombre} — ${combo.nombre}`,
           precio_unitario: Number(combo.precio),
@@ -341,11 +497,14 @@ export default function Ventas() {
     const cantidad = cantidadFila(producto.id)
     agregarAlCarrito(producto, cantidad)
     setCantidadesFila((c) => ({ ...c, [producto.id]: 1 }))
+    inputBusquedaRef.current?.focus()
   }
 
   function agregarProductoComun(nombre, cantidad, precio) {
+    const idNuevo = idUnico()
+    ultimoAgregadoRef.current = idNuevo
     const nuevoCarrito = [...ticketActivo.carrito, {
-      idCarrito: idUnico(),
+      idCarrito: idNuevo,
       producto_id: null,
       nombre,
       precio_unitario: precio,
@@ -426,9 +585,9 @@ export default function Ventas() {
     setItemPrecioEditar(null)
   }
 
-  function vaciarTicket() {
+  async function vaciarTicket() {
     if (ticketActivo.carrito.length === 0) return
-    const confirmar = window.confirm('¿Vaciar todos los productos de este ticket?')
+    const confirmar = await confirmarAccion({ titulo: '¿Vaciar el ticket?', mensaje: 'Se quitan todos los productos de este ticket. No afecta al inventario.', peligro: true, textoConfirmar: 'Vaciar ticket' })
     if (!confirmar) return
     actualizarTicketActivo({ carrito: [] })
   }
@@ -591,19 +750,22 @@ export default function Ventas() {
     })
 
     const clienteVenta = ticketActivo.tipoPago === 'credito' ? clientes.find((c) => c.id === ticketActivo.clienteId) : null
-    setVentaCompletada({
-      items: ticketActivo.carrito,
-      total: subtotal,
-      tipoPago: ticketActivo.tipoPago,
-      clienteNombre: clienteVenta?.nombre || null,
-      clienteTelefono: clienteVenta?.telefono || null,
-      fecha: new Date(),
-    })
+    if (RECIBO_AL_VENDER) {
+      setVentaCompletada({
+        items: ticketActivo.carrito,
+        total: subtotal,
+        tipoPago: ticketActivo.tipoPago,
+        clienteNombre: clienteVenta?.nombre || null,
+        clienteTelefono: clienteVenta?.telefono || null,
+        fecha: new Date(),
+      })
+    }
 
     cerrarTicketSilencioso(ticketActivo.id)
     cargarProductos(true)
     setGuardando(false)
     setModalConfirmarVenta(false)
+    setTimeout(() => inputBusquedaRef.current?.focus(), 150) // listo para escanear el siguiente cliente
   }
 
   function imprimirRecibo() {
@@ -673,6 +835,18 @@ export default function Ventas() {
       return
     }
 
+    // ¿Está en el conteo (borrador del Excel)? Si ya tiene nombre y precio de venta, se pasa a inventario de una vez
+    const enConteo = await buscarEnConteoAbierto({ codigo })
+    const listo = enConteo.find((i) => Number(i.precio_venta) > 0)
+    if (listo) {
+      setModalEscaneo(false)
+      await pasarDelConteo(listo)
+      return
+    }
+    if (enConteo.length > 0) {
+      toast.info('Está en el conteo, pero sin precio de venta', { description: `${enConteo[0].nombre} — ponle el precio en el conteo o créalo aquí.`, duration: 8000 })
+    }
+
     setCodigoEscaneado(codigo)
     setModalEscaneo(true)
     setBuscandoApi(true)
@@ -732,6 +906,12 @@ export default function Ventas() {
     }
     if (coincidenciasPorNombre.length > 1) return // varios resultados: los eliges con clic de la lista
 
+    const delConteo = sugerenciasConteoVisibles
+    if (delConteo.length === 1 && Number(delConteo[0].precio_venta) > 0) {
+      await pasarDelConteo(delConteo[0])
+      return
+    }
+
     await buscarCodigo(texto)
   }
 
@@ -770,9 +950,64 @@ export default function Ventas() {
     setBusqueda('')
   }
 
+  // ===== DESTACADOS =====
+  const favoritoDeProducto = (productoId) => favoritos.find((f) => f.producto_id === productoId)
+
+  async function alternarDestacado(producto) {
+    if (!favoritosListos) {
+      toast.error('Falta activar los destacados', { description: 'Corre el archivo 5-favoritos-ventas.sql en Supabase (SQL Editor).' })
+      return
+    }
+    const existente = favoritoDeProducto(producto.id)
+    if (existente) {
+      const { error } = await supabase.from('ventas_favoritos').delete().eq('id', existente.id)
+      if (error) return toast.error('No se pudo quitar', { description: error.message })
+      setFavoritos((f) => f.filter((x) => x.id !== existente.id))
+      toast.success('Quitado de destacados', { description: producto.nombre })
+    } else {
+      const { data, error } = await supabase.from('ventas_favoritos').insert({ producto_id: producto.id }).select().single()
+      if (error) return toast.error('No se pudo destacar', { description: error.message })
+      setFavoritos((f) => [...f, data])
+      toast.success('Destacado', { description: producto.nombre })
+    }
+  }
+
+  async function guardarComunComoDestacado(nombre, precio) {
+    if (!favoritosListos) {
+      toast.error('Falta activar los destacados', { description: 'Corre el archivo 5-favoritos-ventas.sql en Supabase (SQL Editor).' })
+      return
+    }
+    const { data, error } = await supabase.from('ventas_favoritos').insert({ nombre, precio }).select().single()
+    if (error) return toast.error('No se pudo destacar', { description: error.message })
+    setFavoritos((f) => [...f, data])
+  }
+
+  async function quitarDestacado(fav) {
+    const { error } = await supabase.from('ventas_favoritos').delete().eq('id', fav.id)
+    if (error) return toast.error('No se pudo quitar', { description: error.message })
+    setFavoritos((f) => f.filter((x) => x.id !== fav.id))
+  }
+
+  function agregarDestacado(item) {
+    if (item.producto) agregarAlCarrito(item.producto, 1)
+    else agregarProductoComun(item.nombre, 1, Number(item.precio) || 0)
+    inputBusquedaRef.current?.focus()
+  }
+
+  // Recarga: agrega el paquete como producto común y muestra el código que se marca en el teléfono
+  function agregarRecarga(p) {
+    const compania = p.compania === 'tigo' ? 'Tigo' : 'Claro'
+    const detalle = [p.nombre, p.vigencia].filter(Boolean).join(' · ')
+    agregarProductoComun(`Recarga ${compania} · ${detalle}`, 1, Number(p.precio) || 0)
+    setRecargaAbierta(false)
+    toast.success('Recarga agregada al ticket', { description: `${compania} · ${detalle} — ${p.codigo || ''}`, duration: 8000 })
+    inputBusquedaRef.current?.focus()
+  }
+
   // ===== PRODUCTO COMÚN =====
   function abrirModalComun() {
     setFormComun(formComunVacio())
+    setGuardarComoDestacado(false)
     setModalComun(true)
   }
 
@@ -795,27 +1030,67 @@ export default function Ventas() {
 
     agregarProductoComun(formComun.nombre, cantidad, precio)
     toast.success('Agregado al ticket', { description: formComun.nombre })
+    if (guardarComoDestacado) guardarComunComoDestacado(formComun.nombre.trim(), precio)
     setModalComun(false)
+    setTimeout(() => inputBusquedaRef.current?.focus(), 150)
   }
 
   useEffect(() => {
     setFilasVisibles(15)
-  }, [busqueda, filtroCategoria])
+  }, [busqueda])
 
   // La búsqueda usa una copia "diferida" del texto: así escribir nunca se traba aunque haya miles de productos.
   const busquedaDiferida = useDeferredValue(busqueda)
+
+  // Si lo que escribes no está en el inventario, también se busca en el conteo (el borrador del Excel)
+  useEffect(() => {
+    const texto = busquedaDiferida.trim()
+    if (texto.length < 2) return
+    let vigente = true
+    const espera = setTimeout(() => {
+      buscarEnConteoAbierto({ texto }).then((filas) => { if (vigente) setSugerenciasConteo(filas) })
+    }, 350)
+    return () => { vigente = false; clearTimeout(espera) }
+  }, [busquedaDiferida])
+
+  // Pasa una fila del conteo al inventario (solo datos: el stock no se toca) y la agrega al ticket
+  async function pasarDelConteo(item) {
+    if (!(Number(item.precio_venta) > 0)) {
+      toast.error('Le falta el precio de venta', { description: `Ponlo en el conteo (${item.nombre}) y vuelve a intentar.` })
+      return false
+    }
+    setPasandoConteoId(item.id)
+    const r = await enviarItemConteo(item, { soloDatos: true })
+    if (r.estado === 'conflicto') {
+      setPasandoConteoId(null)
+      toast.warning('Mismo código, nombre distinto', { description: r.mensaje, duration: 15000 })
+      return false
+    }
+    if (r.estado === 'error' || !r.productoId) {
+      setPasandoConteoId(null)
+      toast.error('No se pudo pasar al inventario', { description: r.mensaje || 'Revisa tus permisos de Inventario.' })
+      return false
+    }
+    const { data: prod } = await supabase.from('productos').select('*, categorias(nombre, icono, color)').eq('id', r.productoId).single()
+    await cargarProductos(true)
+    setPasandoConteoId(null)
+    setSugerenciasConteo((l) => l.filter((x) => x.id !== item.id))
+    if (prod) agregarAlCarrito(prod)
+    toast.success('Pasado del conteo al inventario y agregado al ticket', { description: item.nombre })
+    if (r.aviso) toast.warning('Revisa esto', { description: r.aviso, duration: 15000 })
+    setBusqueda('')
+    return true
+  }
   const palabrasBusqueda = palabras(busquedaDiferida)
 
   const productosFiltrados = productos.filter((p) => {
     const coincideTexto = coincide(palabrasBusqueda, p.nombre, p.codigo_barras, p.categorias?.nombre)
-    const coincideCategoria = !filtroCategoria || (filtroCategoria === '__sin_categoria__' ? !p.categoria_id : p.categoria_id === filtroCategoria)
-    return coincideTexto && coincideCategoria
+    return coincideTexto
   })
 
-  // Lista de la computadora: contiene TODOS los productos, ordenados de más a menos vendidos
-  // (ventas totales de siempre). Al abrir se muestran los 15 primeros y «Ver más» agrega de 15 en 15.
-  const hayFiltro = busqueda.trim() !== '' || filtroCategoria !== ''
-  const hayProductosSinCategoria = productos.some((p) => !p.categoria_id)
+  // Lista de la computadora: contiene TODOS los productos, ordenados por lo más vendido HOY
+  // (los que no se han vendido hoy quedan por orden alfabético). Al abrir se muestran los 15 primeros y «Ver más» agrega de 15 en 15.
+  const hayFiltro = busqueda.trim() !== ''
   const LOTE_FILAS = 15
   const productosOrdenados = [...productosFiltrados].sort((a, b) => {
     if (palabrasBusqueda.length > 0) {
@@ -828,6 +1103,16 @@ export default function Ventas() {
   })
   const productosLista = productosOrdenados.slice(0, filasVisibles)
 
+  // Filas del conteo que coinciden con la búsqueda y todavía no existen en el inventario
+  const sugerenciasConteoVisibles = busqueda.trim().length < 2 ? [] : sugerenciasConteo.filter((it) =>
+    !productos.some((p) => (it.codigo_barras && p.codigo_barras === it.codigo_barras) || normalizarNombre(p.nombre) === normalizarNombre(it.nombre))
+  )
+
+  // Tarjetas destacadas: productos con código (se leen en vivo del inventario) y comunes (nombre + precio guardados)
+  const destacados = favoritos
+    .map((f) => ({ fav: f, producto: f.producto_id ? productos.find((p) => p.id === f.producto_id) : null }))
+    .filter((d) => d.producto || (!d.fav.producto_id && d.fav.nombre))
+
   // Unidades de cada producto que ya están en el ticket de la caja activa
   const enTicketPorProducto = {}
   ticketActivo.carrito.forEach((item) => {
@@ -837,79 +1122,146 @@ export default function Ventas() {
   })
 
   return (
-    <div className="w-full grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div className="w-full grid grid-cols-1 lg:grid-cols-3 gap-3 lg:gap-5">
       {/* PRODUCTOS */}
       <div className="lg:col-span-2">
-        <h1 className="text-2xl font-bold text-neutral-900 mb-4">Ventas</h1>
-
-        <div className="flex flex-wrap gap-2 mb-3">
-          <div className="relative flex-1 min-w-[260px]">
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-            <Input
-              ref={inputBusquedaRef}
-              placeholder="Buscar o escanear código... ( / )"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && manejarEnterBusqueda()}
-              className="pl-9 rounded-md bg-white"
-            />
-          </div>
-          {esMovil && (
-            <Button onClick={() => setModalCamara(true)} variant="outline" className="border-neutral-200 shrink-0" title="Escanear con cámara">
-              <Camera size={16} />
+        <div className="flex items-center justify-between gap-3 mb-2.5 md:mb-4 flex-wrap">
+          <h1 className="titulo-pagina max-md:hidden">Ventas</h1>
+          <div className="grid grid-cols-2 gap-2 w-full md:w-auto md:flex">
+            <Button onClick={() => setModalSinCodigo(true)} variant="outline" title="Ver la lista de productos sin código de barras">
+              <ListChecks size={16} /> Sin código
             </Button>
-          )}
-          {/* En celular no hay columna del ticket al lado, así que estos botones se quedan aquí */}
-          <div className="flex gap-2 w-full lg:hidden">
-            <Button onClick={() => setModalSinCodigo(true)} variant="outline" className="border-neutral-200 flex-1">
-              <ListChecks size={16} className="mr-1.5" /> Sin código
-            </Button>
-            <Button onClick={abrirModalComun} variant="outline" className="border-neutral-200 flex-1">
-              <PackagePlus size={16} className="mr-1.5" /> Producto común
+            <Button onClick={abrirModalComun} title="Ctrl+P">
+              <PackagePlus size={16} /> Producto común
             </Button>
           </div>
         </div>
 
-        {/* Categorías: todas aparecen como botones (las fijadas primero). Clic otra vez para quitar el filtro. */}
-        {(categorias.length > 0 || hayProductosSinCategoria) && (
-          <div className="flex gap-2 mb-4 overflow-x-auto pb-1">
-            {[...categorias]
-              .sort((a, b) => (b.fijada ? 1 : 0) - (a.fijada ? 1 : 0) || a.nombre.localeCompare(b.nombre))
-              .map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setFiltroCategoria(filtroCategoria === c.id ? '' : c.id)}
-                  className={`shrink-0 flex items-center gap-2 rounded-md pl-1.5 pr-4 py-1.5 text-sm font-medium border transition-colors ${
-                    filtroCategoria === c.id
-                      ? 'bg-neutral-900 text-white border-neutral-900'
-                      : 'bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300'
-                  }`}
-                >
-                  <span
-                    className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: filtroCategoria === c.id ? 'rgba(255,255,255,0.15)' : `${c.color || '#A8E63D'}20` }}
-                  >
-                    <IconoCategoria
-                      nombre={c.icono}
-                      size={14}
-                      style={{ color: filtroCategoria === c.id ? '#fff' : (c.color || '#A8E63D') }}
-                    />
-                  </span>
-                  {c.nombre}
-                </button>
-              ))}
-            {hayProductosSinCategoria && (
+        <div className="flex flex-wrap gap-2 mb-2.5 md:mb-3">
+          <div className="relative flex-1 min-w-[260px]">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
+            <Input
+              ref={inputBusquedaRef}
+              data-buscar placeholder="Buscar o escanear código... ( / )"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && manejarEnterBusqueda()}
+              className="pl-9"
+            />
+          </div>
+          {esMovil && (
+            <Button onClick={() => setModalCamara(true)} className="shrink-0 !px-3.5" aria-label="Escanear con la cámara" title="Escanear con cámara">
+              <Camera size={20} />
+            </Button>
+          )}
+        </div>
+
+        {/* DESTACADOS — tarjetas de acceso rápido (se marcan con la estrella de la lista) */}
+        {(
+          <div className="mb-1 md:mb-4">
+            <div className="grid grid-cols-2 gap-2  md:flex md:gap-3 md:overflow-x-auto pb-1.5 pt-2 md:snap-x [&>*:last-child:nth-child(odd)]:col-span-2">
+              {/* Tarjeta fija: siempre primera, no se puede quitar */}
               <button
-                onClick={() => setFiltroCategoria(filtroCategoria === '__sin_categoria__' ? '' : '__sin_categoria__')}
-                className={`shrink-0 rounded-md px-4 py-1.5 text-sm font-medium border transition-colors ${
-                  filtroCategoria === '__sin_categoria__'
-                    ? 'bg-neutral-900 text-white border-neutral-900'
-                    : 'bg-white text-neutral-500 border-dashed border-neutral-300 hover:border-neutral-400'
-                }`}
+                type="button"
+                onClick={() => setRecargaAbierta(true)}
+                className="md:shrink-0 w-full md:w-[270px] md:snap-start text-left tarjeta !border-white p-2.5 md:p-3 flex items-center gap-2.5 md:gap-3 transition hover:brightness-[1.03]"
+                style={{ background: 'radial-gradient(120% 150% at 0% 0%, rgba(167,139,250,0.16), transparent 55%), radial-gradient(110% 130% at 100% 0%, rgba(253,186,116,0.15), transparent 55%), radial-gradient(130% 140% at 60% 120%, rgba(110,231,183,0.22), transparent 60%), rgba(255,255,255,0.66)' }}
               >
-                Sin categoría
+                <div className="w-9 h-9 md:w-11 md:h-11 rounded-full shrink-0 flex items-center justify-center bg-neutral-900 text-white">
+                  <Smartphone size={20} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-neutral-900 leading-tight">Recarga</p>
+                  <p className="text-xs text-neutral-600 mt-0.5 max-md:hidden">Claro · Tigo · paquetes</p>
+                </div>
               </button>
-            )}
+              {destacados.map(({ fav, producto }) => {
+                const nombre = producto ? producto.nombre : fav.nombre
+                const precio = producto ? Number(producto.precio_venta) : Number(fav.precio)
+                const enTicket = producto ? (enTicketPorProducto[producto.id] || 0) : 0
+                const sinStock = producto && producto.stock <= 0
+                const detalle = producto?.categorias?.nombre || (producto ? '' : 'Producto común')
+                return (
+                  <div key={fav.id} className="relative md:shrink-0 w-full md:w-[270px] md:snap-start">
+                    <button
+                      type="button"
+                      onClick={() => agregarDestacado({ producto, nombre: fav.nombre, precio: fav.precio })}
+                      className={`w-full h-full text-left tarjeta p-2.5 md:p-3 flex items-center gap-2.5 md:gap-3 transition-colors hover:bg-white/90 ${
+                        enTicket > 0 ? '!border-neutral-900 !bg-white' : ''
+                      }`}
+                    >
+                      <div
+                        className="w-9 h-9 md:w-11 md:h-11 rounded-full shrink-0 overflow-hidden flex items-center justify-center font-display text-lg font-bold text-neutral-900 bg-white/80"
+                        style={producto?.imagen_url ? { backgroundColor: '#F5F5F5' } : undefined}
+                      >
+                        {producto?.imagen_url ? (
+                          <img referrerPolicy="no-referrer" src={producto.imagen_url} alt={nombre} className="w-full h-full object-cover" />
+                        ) : (
+                          inicialDe(nombre)
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-neutral-900 leading-tight line-clamp-2">{nombre}</p>
+                        <p className="md:hidden font-display text-base font-bold text-neutral-900 mt-0.5">Q{precio.toFixed(2)}</p>
+                        <p className={`text-xs mt-0.5 ${enTicket > 0 || sinStock ? '' : 'max-md:hidden'}`}>
+                          {sinStock ? (
+                            <span className="font-display font-bold text-tertiary-500">{producto.stock}</span>
+                          ) : enTicket > 0 ? (
+                            <span className="font-semibold text-primary-700">×{enTicket} en el ticket</span>
+                          ) : (
+                            <span className="text-neutral-500">{detalle || (producto ? producto.stock : '')}</span>
+                          )}
+                        </p>
+                      </div>
+                      <span className="hidden md:block text-base font-bold text-neutral-900 shrink-0">Q{precio.toFixed(2)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (producto ? alternarDestacado(producto) : quitarDestacado(fav))}
+                      title="Quitar de destacados"
+                      aria-label="Quitar de destacados"
+                      className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-white border border-neutral-200 shadow-card flex items-center justify-center hover:bg-neutral-100"
+                    >
+                      <Star size={13} className="fill-neutral-900 text-neutral-900" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* DEL CONTEO (borrador del Excel): productos que aún no están en el inventario */}
+        {sugerenciasConteoVisibles.length > 0 && (
+          <div className="mb-4 rounded-card border border-warning-100 bg-warning-50 p-3">
+            <p className="text-sm font-semibold text-neutral-900 mb-0.5">Está en el conteo, todavía no en el inventario</p>
+            <p className="text-xs text-neutral-600 mb-2">Si tiene nombre y precio de venta, puedes pasarlo al inventario y agregarlo al ticket de una vez.</p>
+            <div className="grid gap-1.5">
+              {sugerenciasConteoVisibles.map((it) => {
+                const conPrecio = Number(it.precio_venta) > 0
+                return (
+                  <div key={it.id} className="flex items-center gap-3 bg-white border border-neutral-200 rounded-control px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-neutral-900 truncate">{it.nombre}</p>
+                      <p className="text-xs text-neutral-500 truncate">{it.codigo_barras || 'Sin código'}</p>
+                    </div>
+                    {conPrecio ? (
+                      <span className="text-base font-bold text-neutral-900 shrink-0">Q{Number(it.precio_venta).toFixed(2)}</span>
+                    ) : (
+                      <Badge variant="warning">Sin precio</Badge>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={conPrecio ? 'confirm' : 'outline'}
+                      disabled={!conPrecio || pasandoConteoId === it.id}
+                      onClick={() => pasarDelConteo(it)}
+                    >
+                      {pasandoConteoId === it.id ? 'Pasando...' : 'Pasar y agregar'}
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         )}
 
@@ -917,17 +1269,17 @@ export default function Ventas() {
         <div className="hidden md:block">
           <div className={`${COLUMNAS_LISTA} gap-3 px-3 pb-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-500`}>
             <span></span>
-            <span className="hidden xl:block">Código</span>
             <span>Producto</span>
             <span className="text-right">Precio</span>
             <span className="text-right">Stock</span>
             <span className="text-center">Cantidad</span>
             <span />
+            <span />
           </div>
 
           <div className="flex flex-col gap-1.5">
             {productosLista.length === 0 && (
-              <p className="text-sm text-neutral-500 text-center py-10 bg-white border border-dashed border-neutral-300 rounded-md">
+              <p className="text-sm text-neutral-500 text-center py-10 bg-white border border-dashed border-neutral-300 rounded-control">
                 No se encontraron productos
               </p>
             )}
@@ -939,14 +1291,14 @@ export default function Ventas() {
               return (
                 <div
                   key={p.id}
-                  className={`${COLUMNAS_LISTA} gap-3 items-center px-3 py-2 rounded-md border transition-all ${
+                  className={`${COLUMNAS_LISTA} gap-3 items-center px-3 py-2 tarjeta !rounded-[18px] transition-all ${
                     enTicket > 0
-                      ? 'bg-primary-50 border-primary-400 shadow-[0_0_0_3px_rgba(168,230,61,0.25),0_4px_14px_rgba(168,230,61,0.28)]'
-                      : 'bg-white border-neutral-200 hover:border-neutral-300'
+                      ? '!border-neutral-900 !bg-white'
+                      : 'hover:bg-white/90'
                   }`}
                 >
                   <div
-                    className="w-12 h-12 rounded-md shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
+                    className="w-[52px] h-[52px] rounded-[18px] shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
                     style={p.imagen_url ? { backgroundColor: '#F5F5F5' } : { backgroundColor: colorAvatar(p.id) }}
                   >
                     {p.imagen_url ? (
@@ -956,12 +1308,19 @@ export default function Ventas() {
                     )}
                   </div>
 
-                  <span className="hidden xl:block font-mono text-[12.5px] text-neutral-600 truncate">
-                    {p.codigo_barras || '—'}
-                  </span>
-
                   <div className="min-w-0 flex flex-col items-start gap-0.5">
-                    <p className="text-[15px] font-semibold text-neutral-900 leading-tight line-clamp-2">{p.nombre}</p>
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => alternarDestacado(p)}
+                        title={favoritoDeProducto(p.id) ? 'Quitar de destacados' : 'Destacar para acceso rápido'}
+                        aria-label="Destacar"
+                        className="shrink-0 mt-[1px] text-neutral-300 hover:text-neutral-900"
+                      >
+                        <Star size={15} className={favoritoDeProducto(p.id) ? 'fill-neutral-900 text-neutral-900' : ''} />
+                      </button>
+                      <p className="text-[15px] font-semibold text-neutral-900 leading-tight line-clamp-2">{p.nombre}</p>
+                    </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
                       {p.categorias?.nombre && (
                         <span className="flex items-center gap-1">
@@ -969,26 +1328,32 @@ export default function Ventas() {
                           {p.categorias.nombre}
                         </span>
                       )}
-                      <span className="xl:hidden font-mono">{p.codigo_barras || ''}</span>
+                      {p.codigo_barras && <span className="font-mono text-[12px]">{p.codigo_barras}</span>}
                       {tieneCombo && (
                         <span className="text-[10px] font-bold bg-primary-100 text-primary-700 rounded px-1.5 py-0.5">Combo</span>
                       )}
                     </div>
                     {enTicket > 0 && (
-                      <span className="inline-flex items-center gap-1 h-[22px] px-2 rounded bg-primary-100 border border-primary-400 text-primary-800 text-[11.5px] font-bold">
-                        <Check size={12} strokeWidth={3.2} /> Agregado · {enTicket} en el ticket
+                      <span className="inline-flex items-center gap-1 text-primary-700 text-[11.5px] font-semibold">
+                        <Check size={12} strokeWidth={3} /> {enTicket} en el ticket
                       </span>
                     )}
                   </div>
 
                   <p className="text-base font-extrabold text-neutral-900 text-right">Q{Number(p.precio_venta).toFixed(2)}</p>
 
-                  <div className="text-right leading-tight">
-                    <p className={`text-[15px] font-bold ${sinStock ? 'text-tertiary-500' : 'text-neutral-900'}`}>{p.stock}</p>
-                    {sinStock && <p className="text-[11px] font-semibold text-tertiary-500">Sin stock</p>}
+                  <div className="flex justify-end">
+                    <span
+                      title="Stock"
+                      className={`font-display text-lg font-bold tabular-nums ${
+                        sinStock ? 'text-tertiary-500' : p.stock <= (p.stock_minimo ?? 0) ? 'text-warning-500' : 'text-success-500'
+                      }`}
+                    >
+                      {p.stock}
+                    </span>
                   </div>
 
-                  <div className="flex items-center h-9 border border-neutral-300 rounded-md bg-white overflow-hidden">
+                  <div className="flex items-center h-9 border border-neutral-300 rounded-control bg-white overflow-hidden">
                     <button
                       type="button"
                       aria-label="Menos"
@@ -1018,8 +1383,18 @@ export default function Ventas() {
 
                   <button
                     type="button"
+                    onClick={() => setProductoEditando({ producto: p, k: Date.now() })}
+                    className="icon-btn"
+                    title="Editar producto"
+                    aria-label={`Editar ${p.nombre}`}
+                  >
+                    <Pencil size={15} />
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => agregarDesdeLista(p)}
-                    className="h-9 rounded-md bg-primary-400 hover:bg-primary-500 text-neutral-900 text-sm font-bold transition-colors"
+                    className="h-9 px-4 rounded-full bg-transparent border border-neutral-900 text-neutral-900 hover:bg-neutral-900/5 font-display text-sm font-semibold transition-colors"
                   >
                     Agregar
                   </button>
@@ -1031,13 +1406,13 @@ export default function Ventas() {
           <div className="flex flex-col items-center gap-2 mt-3">
             <p className="text-xs text-neutral-500 text-center">
               Mostrando {productosLista.length} de {productosOrdenados.length}
-              {hayFiltro ? ' resultado(s)' : ' productos, de más a menos vendidos'}.
+              {hayFiltro ? ' resultado(s)' : ' productos, lo más vendido hoy primero'}.
             </p>
             {productosLista.length < productosOrdenados.length && (
               <button
                 type="button"
                 onClick={() => setFilasVisibles((n) => n + LOTE_FILAS)}
-                className="h-9 px-4 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-sm font-semibold text-neutral-800"
+                className="h-9 px-4 rounded-control border border-neutral-300 bg-white hover:bg-neutral-50 text-sm font-semibold text-neutral-800"
               >
                 Ver {Math.min(LOTE_FILAS, productosOrdenados.length - productosLista.length)} más
               </button>
@@ -1046,21 +1421,21 @@ export default function Ventas() {
         </div>
 
         {/* VISTA DE LISTA — solo en celular, más rápida para agregar sin tanto scroll */}
-        <div className="md:hidden divide-y divide-neutral-100 bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+        <div className={`md:hidden divide-y divide-neutral-100 tarjeta overflow-y-auto max-h-[42dvh] mb-2 ${hayFiltro ? '' : 'hidden'}`}>
           {productosFiltrados.length === 0 ? (
-            <p className="text-sm text-neutral-400 text-center py-8">No se encontraron productos</p>
+            <p className="text-sm text-neutral-500 text-center py-8">No se encontraron productos</p>
           ) : (
             productosFiltrados.map((p) => {
               const tieneCombo = combosPorProducto[p.id]?.length > 0
               const sinStock = p.stock <= 0
               return (
+                <div key={p.id} className="flex items-center active:bg-neutral-50">
                 <button
-                  key={p.id}
                   onClick={() => agregarAlCarrito(p)}
-                  className="w-full flex items-center gap-3 px-3.5 py-3 text-left active:bg-neutral-50"
+                  className="flex-1 min-w-0 flex items-center gap-3 pl-3.5 py-3 text-left"
                 >
                   <div
-                    className="w-12 h-12 rounded-xl shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
+                    className="w-12 h-12 rounded-[18px] shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
                     style={p.imagen_url ? undefined : { backgroundColor: colorAvatar(p.id) }}
                   >
                     {p.imagen_url ? (
@@ -1073,8 +1448,8 @@ export default function Ventas() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-neutral-900 truncate">{p.nombre}</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className={`text-xs ${sinStock ? 'text-tertiary-500 font-semibold' : 'text-neutral-400'}`}>
-                        {sinStock ? 'Sin stock' : `Stock: ${p.stock}`}
+                      <span className={`font-display text-sm font-bold ${sinStock ? 'text-tertiary-500' : p.stock <= (p.stock_minimo ?? 0) ? 'text-warning-500' : 'text-success-500'}`}>
+                        {p.stock}
                       </span>
                       {tieneCombo && (
                         <span className="text-[10px] font-bold bg-primary-100 text-primary-700 rounded-full px-1.5 py-0.5">
@@ -1086,34 +1461,32 @@ export default function Ventas() {
 
                   <p className="text-base font-extrabold text-neutral-900 shrink-0">Q{Number(p.precio_venta).toFixed(2)}</p>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => alternarDestacado(p)}
+                  className="icon-btn ml-1"
+                  aria-label="Destacar"
+                >
+                  <Star size={15} className={favoritoDeProducto(p.id) ? 'fill-neutral-900 text-neutral-900' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductoEditando({ producto: p, k: Date.now() })}
+                  className="icon-btn mx-2"
+                  aria-label={`Editar ${p.nombre}`}
+                >
+                  <Pencil size={15} />
+                </button>
+                </div>
               )
             })
           )}
         </div>
       </div>
 
-      {/* COLUMNA DERECHA: botones rápidos + TICKET */}
-      <div className="lg:sticky lg:top-20 lg:h-[calc(100vh-104px)] flex flex-col gap-2.5">
-        <div className="grid grid-cols-2 gap-2 shrink-0">
-          <Button
-            onClick={() => setModalSinCodigo(true)}
-            variant="outline"
-            className="border-neutral-200 bg-white"
-            title="Ver la lista de productos sin código de barras"
-          >
-            <ListChecks size={16} className="mr-1.5" /> Sin código
-          </Button>
-          <Button
-            onClick={abrirModalComun}
-            variant="outline"
-            className="border-neutral-200 bg-white"
-            title="Ctrl+P"
-          >
-            <PackagePlus size={16} className="mr-1.5" /> Producto común
-          </Button>
-        </div>
-
-      <div className="bg-white rounded-2xl border border-neutral-200 p-5 flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* COLUMNA DERECHA: TICKET */}
+      <div id="ticket-venta" className="lg:sticky lg:top-20 lg:h-[calc(100vh-104px)] flex flex-col gap-2.5 scroll-mt-20">
+      <div className="tarjeta p-4 md:p-5 flex-1 min-h-[58dvh] md:min-h-0 flex flex-col overflow-hidden">
         <div className="flex items-center gap-1.5 mb-4 overflow-x-auto pb-1 shrink-0">
           {tickets.map((t, i) => {
             const activa = t.id === ticketActivoId
@@ -1122,13 +1495,11 @@ export default function Ventas() {
               <button
                 key={t.id}
                 onClick={() => setTicketActivoId(t.id)}
-                className={`shrink-0 flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  activa ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500 hover:bg-neutral-200'
-                }`}
+                className={`chip shrink-0 !h-8 !pl-3 !pr-2 ${activa ? 'chip-dark' : 'chip-off'}`}
               >
                 Caja {i + 1}
                 {cantidad > 0 && (
-                  <span className={`text-[10px] rounded-full px-1.5 ${activa ? 'bg-white/25' : 'bg-neutral-300 text-neutral-600'}`}>
+                  <span className={`text-[10px] font-bold rounded-full px-1.5 ${activa ? 'bg-neutral-900 text-white' : 'bg-neutral-200 text-neutral-600'}`}>
                     {cantidad}
                   </span>
                 )}
@@ -1142,7 +1513,7 @@ export default function Ventas() {
           })}
           <button
             onClick={crearTicket}
-            className="shrink-0 w-7 h-7 rounded-md bg-neutral-100 text-neutral-500 hover:bg-neutral-200 flex items-center justify-center"
+            className="shrink-0 w-7 h-7 rounded-control bg-neutral-100 text-neutral-500 hover:bg-neutral-200 flex items-center justify-center"
             title="Nueva caja (Ctrl+N)"
           >
             <Plus size={14} />
@@ -1164,201 +1535,240 @@ export default function Ventas() {
         </div>
 
         {ticketActivo.carrito.length === 0 ? (
-          <p className="text-sm text-neutral-400 py-8 text-center flex-1 flex items-center justify-center">Agrega productos para empezar</p>
+          <p className="text-sm text-neutral-500 py-8 text-center flex-1 flex items-center justify-center">Agrega productos para empezar</p>
         ) : (
           <div className="space-y-4 mb-5 flex-1 overflow-y-auto min-h-0">
             {ticketActivo.carrito.map((item) => {
               const productoActual = item.producto_id ? productos.find((p) => p.id === item.producto_id) : null
               const sinStock = productoActual && productoActual.stock <= 0
               return (
-                <div key={item.idCarrito} className="flex items-center gap-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-neutral-800 truncate flex items-center gap-1.5">
-                      {item.nombre}
+                <div key={item.idCarrito} className="flex flex-col gap-2 pb-3 border-b border-neutral-200/60 last:border-0 last:pb-0">
+                  <div className="flex items-center gap-2.5">
+                    {/* Eliminar: a la izquierda, lejos de los botones de cantidad, para no tocarlo por accidente */}
+                    <button onClick={() => quitarDelCarrito(item.idCarrito)} className="icon-btn icon-btn-danger shrink-0" aria-label="Quitar del ticket" title="Quitar del ticket">
+                      <Trash2 size={16} />
+                    </button>
+                    <p className="flex-1 min-w-0 text-base md:text-sm font-semibold text-neutral-900 flex items-center gap-1.5">
+                      <span className="line-clamp-2 leading-snug">{item.nombre}</span>
                       {item.esComun && (
                         <span className="text-[10px] font-semibold bg-secondary-100 text-neutral-600 rounded-full px-1.5 py-0.5 shrink-0">
                           Común
                         </span>
                       )}
                       {sinStock && (
-                        <span className="text-[10px] font-semibold bg-tertiary-50 text-tertiary-500 rounded-full px-1.5 py-0.5 shrink-0">
-                          Sin stock
+                        <span className="text-[10px] font-bold bg-tertiary-50 text-tertiary-500 rounded-full px-1.5 py-0.5 shrink-0">
+                          {productoActual.stock}
                         </span>
                       )}
                     </p>
-                    <p className="text-xs text-neutral-400">Q{item.precio_unitario.toFixed(2)} c/u</p>
+                    <span
+                      onDoubleClick={() => abrirEditarPrecio(item)}
+                      title="Doble clic para editar el precio"
+                      className="font-display text-2xl md:text-xl font-bold tracking-tight text-neutral-900 text-right cursor-pointer select-none tabular-nums"
+                    >
+                      Q{(item.cantidad * item.precio_unitario).toFixed(2)}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1 bg-neutral-100 rounded-md px-1.5 py-1">
-                    <button onClick={() => cambiarCantidad(item.idCarrito, -1)} className="w-5 h-5 flex items-center justify-center text-neutral-500">
-                      <Minus size={12} />
-                    </button>
-                    <span className="text-xs font-semibold w-4 text-center">{item.cantidad}</span>
-                    <button onClick={() => cambiarCantidad(item.idCarrito, 1)} className="w-5 h-5 flex items-center justify-center text-neutral-500">
-                      <Plus size={12} />
-                    </button>
+                  <div className="flex items-center justify-between gap-2 pl-[calc(2.25rem+0.625rem)]">
+                    <p className="text-xs text-neutral-500">Q{item.precio_unitario.toFixed(2)} c/u</p>
+                    <div className="flex items-center gap-1 bg-white/70 border border-white rounded-full px-1 py-1">
+                      <button onClick={() => cambiarCantidad(item.idCarrito, -1)} aria-label="Quitar una unidad" title="Quitar una unidad" className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-900 active:text-white transition-colors">
+                        <Minus size={18} strokeWidth={2.25} />
+                      </button>
+                      <span className="font-display text-lg md:text-base font-bold w-8 text-center tabular-nums">{item.cantidad}</span>
+                      <button onClick={() => cambiarCantidad(item.idCarrito, 1)} aria-label="Agregar una unidad" title="Agregar una unidad" className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-900 active:text-white transition-colors">
+                        <Plus size={18} strokeWidth={2.25} />
+                      </button>
+                    </div>
                   </div>
-                  <span
-                    onDoubleClick={() => abrirEditarPrecio(item)}
-                    title="Doble clic para editar el precio"
-                    className="text-sm font-bold text-neutral-900 w-16 text-right cursor-pointer select-none"
-                  >
-                    Q{(item.cantidad * item.precio_unitario).toFixed(2)}
-                  </span>
-                  <button onClick={() => quitarDelCarrito(item.idCarrito)} className="text-neutral-300 hover:text-tertiary-500">
-                    <X size={14} />
-                  </button>
                 </div>
               )
             })}
           </div>
         )}
 
-        <div className="border-t border-dashed border-neutral-200 pt-3 mb-4 shrink-0">
-          <div className="flex justify-between text-lg font-bold text-neutral-900">
-            <span>Total</span>
-            <span>Q{subtotal.toFixed(2)}</span>
-          </div>
+        <div className="border-t border-neutral-200 pt-4 mb-4 shrink-0 flex items-end justify-between max-md:hidden">
+          <span className="text-sm font-medium text-neutral-500 pb-1">Total</span>
+          <span className="font-display text-4xl xl:text-5xl font-extrabold text-neutral-900 leading-none">Q{subtotal.toFixed(2)}</span>
         </div>
 
+        {ticketActivo.carrito.length > 0 && (
+          <p className="text-[11px] text-neutral-500 text-center shrink-0 mb-1.5 max-md:hidden">
+            Tecla <kbd className="font-mono font-bold">+</kbd> suma 1 al último producto · <kbd className="font-mono font-bold">F12</kbd> cobra
+          </p>
+        )}
         <Button
+          variant="confirm"
+          size="lg"
           onClick={() => setModalConfirmarVenta(true)}
           disabled={ticketActivo.carrito.length === 0}
-          className="w-full bg-primary-400 hover:bg-primary-500 text-neutral-900 py-6 text-base shrink-0"
+          className="w-full shrink-0 max-md:hidden"
         >
           <span className="flex items-center gap-2">
             Cobrar Q{subtotal.toFixed(2)}
-            <span className="text-[10px] font-normal bg-neutral-900/10 rounded px-1.5 py-0.5">F9</span>
+            <span className="text-[10px] font-normal bg-white/20 rounded px-1.5 py-0.5">F12</span>
           </span>
         </Button>
       </div>
       </div>
 
+      {/* Celular: barra flotante del ticket (encima de la barra de iconos) */}
+      {ticketActivo.carrito.length > 0 && (
+        <>
+          <div className="md:hidden h-20" aria-hidden="true" />
+          <div className="md:hidden fixed inset-x-3 bottom-[5.25rem] z-30 tarjeta-fuerte !rounded-[22px] pl-4 pr-2.5 py-2.5 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => document.getElementById('ticket-venta')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="min-w-0 text-left"
+              aria-label="Ver ticket"
+            >
+              <p className="text-[11px] text-neutral-600 leading-tight">
+                {ticketActivo.carrito.reduce((sum, i) => sum + i.cantidad, 0)} artículos · Caja {Math.max(1, tickets.findIndex((t) => t.id === ticketActivoId) + 1)}
+              </p>
+              <p className="font-display text-2xl font-bold tracking-tight text-neutral-900 leading-tight">Q{subtotal.toFixed(2)}</p>
+            </button>
+            <Button size="lg" onClick={() => setModalConfirmarVenta(true)} className="shrink-0">
+              Cobrar Q{subtotal.toFixed(2)}
+            </Button>
+          </div>
+        </>
+      )}
+
+      {recargaAbierta && <RecargaModal onCerrar={() => setRecargaAbierta(false)} onAgregar={agregarRecarga} />}
+
+      {/* MODAL ÚNICO EDITAR PRODUCTO (lápiz del catálogo) */}
+      {productoEditando && (
+        <ProductoModal
+          key={productoEditando.k}
+          producto={productoEditando.producto}
+          onCerrar={() => setProductoEditando(null)}
+        />
+      )}
+
       {/* MODAL CONFIRMAR VENTA */}
       <Dialog open={modalConfirmarVenta} onOpenChange={setModalConfirmarVenta}>
-        <DialogContent className="rounded-2xl">
-          <DialogHeader><DialogTitle>Confirmar venta</DialogTitle></DialogHeader>
+        <DialogContent
+          onKeyDown={(e) => {
+            // F12 para abrir y Enter para cerrar la venta. En el buscador de clientes, Enter elige al cliente.
+            if (e.key === 'Enter' && !e.shiftKey && !e.target.closest?.('[data-no-enter-cobrar]') && !guardando) {
+              e.preventDefault()
+              confirmarVenta()
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Confirmar cobro de venta</DialogTitle>
+            <p className="text-xs text-neutral-500">
+              Caja {Math.max(1, tickets.findIndex((t) => t.id === ticketActivoId) + 1)} · {ticketActivo.carrito.length} artículo{ticketActivo.carrito.length !== 1 ? 's' : ''}
+            </p>
+          </DialogHeader>
 
-          <div className="grid gap-3 mt-1">
-            <div className="bg-neutral-50 rounded-xl p-3 flex justify-between items-center">
-              <span className="text-sm text-neutral-500">
-                {ticketActivo.carrito.length} artículo{ticketActivo.carrito.length !== 1 ? 's' : ''}
-              </span>
-              <span className="text-lg font-bold text-neutral-900">Q{subtotal.toFixed(2)}</span>
-            </div>
+          <CobroCuerpo
+            total={subtotal}
+            tipoPago={ticketActivo.tipoPago}
+            onTipoPago={(tipoPago) => actualizarTicketActivo({ tipoPago })}
+          >
+  <div ref={clienteBuscadorRef} className="relative">
+    <label className="block text-xs font-medium text-neutral-500 mb-1">Cliente</label>
+    <div className="relative">
+      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+      <input
+        value={busquedaCliente}
+        onChange={(e) => {
+          setBusquedaCliente(e.target.value)
+          setMostrarListaClientes(true)
+          setIndiceClienteResaltado(0)
+          if (ticketActivo.clienteId) actualizarTicketActivo({ clienteId: '' })
+        }}
+        onFocus={() => setMostrarListaClientes(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+e.preventDefault()
+setMostrarListaClientes(true)
+setIndiceClienteResaltado((i) => Math.min(i + 1, clientesFiltrados.length - 1))
+          } else if (e.key === 'ArrowUp') {
+e.preventDefault()
+setIndiceClienteResaltado((i) => Math.max(i - 1, 0))
+          } else if (e.key === 'Enter') {
+e.preventDefault()
+if (clientesFiltrados[indiceClienteResaltado]) {
+  seleccionarCliente(clientesFiltrados[indiceClienteResaltado])
+}
+          } else if (e.key === 'Escape') {
+setMostrarListaClientes(false)
+          }
+        }}
+        placeholder="Escribe el nombre o teléfono del cliente..."
+        data-no-enter-cobrar
+        className="w-full h-10 bg-white border border-neutral-300 rounded-control pl-8 pr-8 text-sm text-neutral-900 outline-none focus:border-primary-700 focus:ring-[3px] focus:ring-primary-700/20"
+      />
+      {(busquedaCliente || ticketActivo.clienteId) && (
+        <button
+          type="button"
+          onClick={quitarClienteSeleccionado}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-600"
+        >
+          <XCircle size={15} />
+        </button>
+      )}
+    </div>
 
-            <div>
-              <label className="block text-xs font-medium text-neutral-500 mb-1">Forma de pago</label>
-              <div className="flex gap-4">
-                <label className="flex items-center gap-2 text-sm text-neutral-700">
-                  <input type="radio" checked={ticketActivo.tipoPago === 'contado'} onChange={() => actualizarTicketActivo({ tipoPago: 'contado' })} />
-                  Contado
-                </label>
-                <label className="flex items-center gap-2 text-sm text-neutral-700">
-                  <input type="radio" checked={ticketActivo.tipoPago === 'credito'} onChange={() => actualizarTicketActivo({ tipoPago: 'credito' })} />
-                  Crédito
-                </label>
-              </div>
-            </div>
+    {ticketActivo.clienteId && !mostrarListaClientes && (
+      <p className="text-[11px] text-primary-600 font-medium mt-1">✓ Cliente seleccionado</p>
+    )}
 
-            {ticketActivo.tipoPago === 'credito' && (
-              <div ref={clienteBuscadorRef} className="relative">
-                <label className="block text-xs font-medium text-neutral-500 mb-1">Cliente</label>
-                <div className="relative">
-                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-                  <input
-                    value={busquedaCliente}
-                    onChange={(e) => {
-                      setBusquedaCliente(e.target.value)
-                      setMostrarListaClientes(true)
-                      setIndiceClienteResaltado(0)
-                      if (ticketActivo.clienteId) actualizarTicketActivo({ clienteId: '' })
-                    }}
-                    onFocus={() => setMostrarListaClientes(true)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowDown') {
-                        e.preventDefault()
-                        setMostrarListaClientes(true)
-                        setIndiceClienteResaltado((i) => Math.min(i + 1, clientesFiltrados.length - 1))
-                      } else if (e.key === 'ArrowUp') {
-                        e.preventDefault()
-                        setIndiceClienteResaltado((i) => Math.max(i - 1, 0))
-                      } else if (e.key === 'Enter') {
-                        e.preventDefault()
-                        if (clientesFiltrados[indiceClienteResaltado]) {
-                          seleccionarCliente(clientesFiltrados[indiceClienteResaltado])
-                        }
-                      } else if (e.key === 'Escape') {
-                        setMostrarListaClientes(false)
-                      }
-                    }}
-                    placeholder="Escribe el nombre o teléfono del cliente..."
-                    className="w-full border border-neutral-200 rounded-lg pl-8 pr-8 py-2 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
-                  />
-                  {(busquedaCliente || ticketActivo.clienteId) && (
-                    <button
-                      type="button"
-                      onClick={quitarClienteSeleccionado}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
-                    >
-                      <XCircle size={15} />
-                    </button>
-                  )}
-                </div>
+    {mostrarListaClientes && (
+      <div className="absolute z-20 mt-1 w-full bg-white border border-neutral-200 rounded-control shadow-lg max-h-56 overflow-y-auto">
+        {clientesFiltrados.length === 0 ? (
+          <p className="text-sm text-neutral-500 px-3 py-3 text-center">
+Sin resultados{busquedaCliente.trim() ? ` para "${busquedaCliente.trim()}"` : ''}
+          </p>
+        ) : (
+          clientesFiltrados.map((c, i) => (
+<button
+  type="button"
+  key={c.id}
+  onClick={() => seleccionarCliente(c)}
+  className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${
+    i === indiceClienteResaltado ? 'bg-primary-50 text-primary-700' : 'text-neutral-700 hover:bg-neutral-50'
+  }`}
+>
+  <span className="font-medium truncate">{c.nombre}</span>
+  {c.telefono && <span className="text-xs text-neutral-500 shrink-0">{c.telefono}</span>}
+</button>
+          ))
+        )}
+      </div>
+    )}
+  </div>
 
-                {ticketActivo.clienteId && !mostrarListaClientes && (
-                  <p className="text-[11px] text-primary-600 font-medium mt-1">✓ Cliente seleccionado</p>
-                )}
 
-                {mostrarListaClientes && (
-                  <div className="absolute z-20 mt-1 w-full bg-white border border-neutral-200 rounded-lg shadow-lg max-h-56 overflow-y-auto">
-                    {clientesFiltrados.length === 0 ? (
-                      <p className="text-sm text-neutral-400 px-3 py-3 text-center">
-                        Sin resultados{busquedaCliente.trim() ? ` para "${busquedaCliente.trim()}"` : ''}
-                      </p>
-                    ) : (
-                      clientesFiltrados.map((c, i) => (
-                        <button
-                          type="button"
-                          key={c.id}
-                          onClick={() => seleccionarCliente(c)}
-                          className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${
-                            i === indiceClienteResaltado ? 'bg-primary-50 text-primary-700' : 'text-neutral-700 hover:bg-neutral-50'
-                          }`}
-                        >
-                          <span className="font-medium truncate">{c.nombre}</span>
-                          {c.telefono && <span className="text-xs text-neutral-400 shrink-0">{c.telefono}</span>}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+          </CobroCuerpo>
 
-            <div className="flex flex-col gap-2 mt-1">
-              <Button
-                onClick={confirmarVenta}
-                disabled={guardando}
-                className="w-full bg-primary-400 hover:bg-primary-500 text-neutral-900 py-6 text-base"
-              >
-                {guardando ? 'Guardando...' : `Confirmar venta — Q${subtotal.toFixed(2)}`}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => setModalConfirmarVenta(false)}
-                disabled={guardando}
-                className="w-full"
-              >
-                Cancelar
-              </Button>
-            </div>
-          </div>
+          <DialogFooter className="flex-row gap-2 sm:justify-end">
+            <Button
+              variant="outline"
+              onClick={() => setModalConfirmarVenta(false)}
+              disabled={guardando}
+            >
+              Cancelar
+            </Button>
+            <Button variant="confirm" onClick={confirmarVenta} disabled={guardando} className="flex-1 sm:flex-none sm:min-w-52">
+              {guardando ? 'Guardando...' : (
+                <span className="flex items-center gap-2">
+                  <Check size={16} /> Confirmar venta
+                  <span className="text-[10px] font-normal bg-white/20 rounded px-1.5 py-0.5">Enter</span>
+                </span>
+              )}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* MODAL ESCANEAR / PRODUCTO NUEVO DE INVENTARIO */}
       <Dialog open={modalEscaneo} onOpenChange={cerrarModalEscaneo}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Escanear producto nuevo</DialogTitle></DialogHeader>
 
           {!mostrarFormNuevo ? (
@@ -1370,7 +1780,7 @@ export default function Ventas() {
                 onKeyDown={(e) => e.key === 'Enter' && buscarCodigo()}
                 autoFocus
               />
-              <Button onClick={() => buscarCodigo()} disabled={buscandoApi} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button onClick={() => buscarCodigo()} disabled={buscandoApi}>
                 {buscandoApi ? (
                   <span className="flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Buscando...</span>
                 ) : 'Buscar'}
@@ -1379,12 +1789,16 @@ export default function Ventas() {
           ) : (
             <form onSubmit={guardarProductoNuevoYVender} className="grid gap-3 mt-2">
               {imagenApi && (
-                <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 mx-auto">
+                <div className="w-20 h-20 rounded-card overflow-hidden bg-neutral-100 mx-auto">
                   <img referrerPolicy="no-referrer" src={imagenApi} alt="Producto" className="w-full h-full object-cover" />
                 </div>
               )}
-              <p className="text-xs text-neutral-400 text-center">Código: {codigoEscaneado}</p>
+              <p className="text-xs text-neutral-500 text-center">Código: {codigoEscaneado}</p>
               <Input
+                ref={(el) => {
+                  nombreNuevoRef.current = el
+                  if (el && !el.dataset.enfocado) { el.dataset.enfocado = '1'; setTimeout(() => { el.focus(); el.select() }, 80) }
+                }}
                 placeholder="Nombre del producto *"
                 value={formNuevo.nombre}
                 onChange={(e) => setFormNuevo({ ...formNuevo, nombre: e.target.value })}
@@ -1399,7 +1813,7 @@ export default function Ventas() {
                 <Input placeholder="Stock mínimo" type="number" value={formNuevo.stock_minimo} onChange={(e) => setFormNuevo({ ...formNuevo, stock_minimo: e.target.value })} />
               </div>
               <DialogFooter>
-                <Button type="submit" disabled={guardandoNuevo} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+                <Button type="submit" disabled={guardandoNuevo} className="w-full">
                   {guardandoNuevo ? 'Guardando...' : 'Crear y agregar al ticket'}
                 </Button>
               </DialogFooter>
@@ -1410,14 +1824,14 @@ export default function Ventas() {
 
       {/* MODAL ELEGIR PRESENTACIÓN — cuando el producto tiene combos */}
       <Dialog open={!!productoConCombos} onOpenChange={(open) => !open && setProductoConCombos(null)}>
-        <DialogContent className="rounded-2xl max-w-sm">
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>{productoConCombos?.nombre}{cantidadPendiente > 1 ? ` × ${cantidadPendiente}` : ''}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-2 mt-1">
             <button
               onClick={() => { agregarUnidadIndividual(productoConCombos, cantidadPendiente); setProductoConCombos(null) }}
-              className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-xl px-4 py-3 text-left transition-colors"
+              className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-card px-4 py-3 text-left transition-colors"
             >
               <span className="text-sm font-medium text-neutral-800">Individual</span>
               <span className="text-sm font-semibold text-neutral-900">Q{productoConCombos?.precio_venta.toFixed(2)}</span>
@@ -1426,9 +1840,9 @@ export default function Ventas() {
               <button
                 key={combo.id}
                 onClick={() => agregarCombo(productoConCombos, combo, cantidadPendiente)}
-                className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-xl px-4 py-3 text-left transition-colors"
+                className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-card px-4 py-3 text-left transition-colors"
               >
-                <span className="text-sm font-medium text-neutral-800">{combo.nombre} <span className="text-neutral-400 font-normal">({combo.cantidad_base} unid.)</span></span>
+                <span className="text-sm font-medium text-neutral-800">{combo.nombre} <span className="text-neutral-500 font-normal">({combo.cantidad_base} unid.)</span></span>
                 <span className="text-sm font-semibold text-neutral-900">Q{Number(combo.precio).toFixed(2)}</span>
               </button>
             ))}
@@ -1438,7 +1852,7 @@ export default function Ventas() {
 
       {/* MODAL EDITAR PRECIO — doble clic en el precio de una línea del ticket */}
       <Dialog open={!!itemPrecioEditar} onOpenChange={(open) => !open && setItemPrecioEditar(null)}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Editar precio — {itemPrecioEditar?.nombre}</DialogTitle>
           </DialogHeader>
@@ -1455,7 +1869,7 @@ export default function Ventas() {
             </div>
 
             {itemPrecioEditar?.producto_id && (
-              <label className="flex items-start gap-2.5 text-sm text-neutral-600 bg-neutral-50 rounded-xl px-3.5 py-3 cursor-pointer">
+              <label className="flex items-start gap-2.5 text-sm text-neutral-600 mosaico px-3.5 py-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={tambienActualizarProducto}
@@ -1464,14 +1878,14 @@ export default function Ventas() {
                 />
                 <span>
                   También actualizar el precio de venta guardado de este producto
-                  <span className="block text-xs text-neutral-400 mt-0.5">
+                  <span className="block text-xs text-neutral-500 mt-0.5">
                     Marca esto solo si el precio realmente cambió — si no, este cambio aplica nada más a esta venta.
                   </span>
                 </span>
               </label>
             )}
 
-            <Button onClick={confirmarNuevoPrecio} className="bg-neutral-900 hover:bg-neutral-800 w-full mt-1">
+            <Button onClick={confirmarNuevoPrecio} className="w-full mt-1">
               Guardar precio
             </Button>
           </div>
@@ -1480,7 +1894,7 @@ export default function Ventas() {
 
       {/* MODAL RECIBO — aparece después de completar una venta */}
       <Dialog open={!!ventaCompletada} onOpenChange={(open) => !open && setVentaCompletada(null)}>
-        <DialogContent className="rounded-2xl max-w-sm">
+        <DialogContent size="sm">
           <div id="recibo-imprimir" className="font-mono text-sm">
             <div className="text-center mb-4">
               <p className="font-bold text-base">TIENDA SHADDAI</p>
@@ -1511,7 +1925,7 @@ export default function Ventas() {
             <p className="text-xs text-neutral-500 text-center mt-1">
               {ventaCompletada?.tipoPago === 'contado' ? 'Pago de contado' : 'Pago a crédito'}
             </p>
-            <p className="text-center text-xs text-neutral-400 mt-3">¡Gracias por tu compra!</p>
+            <p className="text-center text-xs text-neutral-500 mt-3">¡Gracias por tu compra!</p>
           </div>
 
           <div className="flex gap-2 mt-4">
@@ -1519,7 +1933,7 @@ export default function Ventas() {
               Imprimir
             </Button>
             {ventaCompletada?.clienteTelefono && (
-              <Button onClick={enviarReciboWhatsApp} className="flex-1 bg-primary-400 hover:bg-primary-500 text-neutral-900">
+              <Button variant="accent" onClick={enviarReciboWhatsApp} className="flex-1">
                 Enviar por WhatsApp
               </Button>
             )}
@@ -1541,7 +1955,7 @@ export default function Ventas() {
 
       {/* MODAL CÁMARA */}
       <Dialog open={modalCamara} onOpenChange={setModalCamara}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Escanear con cámara</DialogTitle></DialogHeader>
           <EscanerCamara
             activo={modalCamara}
@@ -1552,17 +1966,20 @@ export default function Ventas() {
 
       {/* MODAL PRODUCTO COMÚN */}
       <Dialog open={modalComun} onOpenChange={setModalComun}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent
+          onOpenAutoFocus={(e) => { e.preventDefault(); nombreComunRef.current?.focus() }}
+          onCloseAutoFocus={(e) => { e.preventDefault(); inputBusquedaRef.current?.focus() }}
+        >
           <DialogHeader><DialogTitle>Producto común</DialogTitle></DialogHeader>
-          <p className="text-xs text-neutral-400 -mt-2">
+          <p className="text-xs text-neutral-500 -mt-2">
             Para algo que no está en tu inventario ni tiene código — solo queda registrado en el historial de ventas.
           </p>
           <form onSubmit={confirmarProductoComun} className="grid gap-3 mt-1">
             <Input
               placeholder="Nombre del producto *"
+              ref={nombreComunRef}
               value={formComun.nombre}
               onChange={(e) => setFormComun({ ...formComun, nombre: e.target.value })}
-              autoFocus
               required
             />
             <div>
@@ -1571,7 +1988,7 @@ export default function Ventas() {
                 <button
                   type="button"
                   onClick={() => ajustarCantidadComun(-1)}
-                  className="w-9 h-9 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                  className="icon-btn icon-btn-soft"
                 >
                   <Minus size={14} />
                 </button>
@@ -1580,12 +1997,12 @@ export default function Ventas() {
                   min="1"
                   value={formComun.cantidad}
                   onChange={(e) => setFormComun({ ...formComun, cantidad: e.target.value })}
-                  className="flex-1 text-center border border-neutral-200 rounded-lg py-2 text-sm"
+                  className="flex-1 text-center border border-neutral-200 rounded-control py-2 text-sm"
                 />
                 <button
                   type="button"
                   onClick={() => ajustarCantidadComun(1)}
-                  className="w-9 h-9 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600 hover:bg-neutral-200"
+                  className="icon-btn icon-btn-soft"
                 >
                   <Plus size={14} />
                 </button>
@@ -1599,8 +2016,17 @@ export default function Ventas() {
               onChange={(e) => setFormComun({ ...formComun, precio: e.target.value })}
               required
             />
+            <label className="flex items-center gap-2 text-sm text-neutral-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={guardarComoDestacado}
+                onChange={(e) => setGuardarComoDestacado(e.target.checked)}
+                className="w-4 h-4"
+              />
+              <Star size={14} className="text-neutral-900" /> Guardar como destacado (acceso rápido)
+            </label>
             <DialogFooter>
-              <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" className="w-full">
                 Agregar al ticket
               </Button>
             </DialogFooter>

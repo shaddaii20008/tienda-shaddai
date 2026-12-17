@@ -9,7 +9,7 @@ export function colorAvatar(idOTexto) {
     hash = texto.charCodeAt(i) + ((hash << 5) - hash)
   }
   const tono = Math.abs(hash) % 360
-  return `hsl(${tono}, 65%, 45%)`
+  return `hsl(${tono}, 38%, 46%)`
 }
 
 export function inicialDe(nombre) {

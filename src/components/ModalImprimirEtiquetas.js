@@ -11,7 +11,7 @@ export default function ModalImprimirEtiquetas({ open, onOpenChange, productos }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>Etiquetas a imprimir ({productos.length})</DialogTitle>
         </DialogHeader>
@@ -22,7 +22,7 @@ export default function ModalImprimirEtiquetas({ open, onOpenChange, productos }
           ))}
         </div>
 
-        <Button onClick={imprimir} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+        <Button onClick={imprimir} className="w-full">
           Imprimir
         </Button>
       </DialogContent>

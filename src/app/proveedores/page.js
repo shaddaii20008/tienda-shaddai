@@ -7,6 +7,7 @@ import { coincide, palabras } from '@/lib/buscar'
 import { Plus, Search, Phone, Package, Calendar, Truck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
@@ -151,29 +152,29 @@ export default function Proveedores() {
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-5 flex-wrap gap-3 cab-movil">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Proveedores</h1>
-          <p className="text-sm text-neutral-500 mt-1">
+          <h1 className="titulo-pagina">Proveedores</h1>
+          <p className="subtitulo-pagina">
             {proveedores.length} proveedor{proveedores.length !== 1 ? 'es' : ''} registrado{proveedores.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <Button onClick={() => setModalAbierto(true)} className="bg-neutral-900 hover:bg-neutral-800">
+        <Button onClick={() => setModalAbierto(true)}>
           <Plus size={16} className="mr-1" /> Nuevo proveedor
         </Button>
       </div>
 
       <div className="relative max-w-sm mb-4">
-        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
         <Input
-          placeholder="Buscar proveedor..."
+          data-buscar placeholder="Buscar proveedor..."
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          className="pl-9 rounded-md bg-white"
+          className="pl-9"
         />
       </div>
 
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+      <div className="tarjeta overflow-hidden">
         {cargando ? (
           <p className="p-6 text-sm text-neutral-500">Cargando...</p>
         ) : filtrados.length === 0 ? (
@@ -202,38 +203,38 @@ export default function Proveedores() {
                   <TableCell className="text-neutral-600">
                     {p.telefono ? (
                       <span className="flex items-center gap-1.5">
-                        <Phone size={13} className="text-neutral-400" /> {p.telefono}
+                        <Phone size={13} className="text-neutral-500" /> {p.telefono}
                       </span>
                     ) : '—'}
                   </TableCell>
                   <TableCell onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1.5">
-                      <Calendar size={13} className="text-neutral-400" />
-                      <select
+                      <Calendar size={13} className="text-neutral-500" />
+                      <Select
                         value={p.dia_visita ?? ''}
                         onChange={(e) => actualizarDiaProveedor(p.id, 'dia_visita', e.target.value)}
-                        className="text-xs border border-neutral-200 rounded px-1.5 py-1 text-neutral-600"
+                        className="text-xs border px-1.5 py-1 text-neutral-600"
                       >
                         <option value="">Sin día fijo</option>
                         {DIAS_SEMANA.map((d, i) => (
                           <option key={i} value={i}>{d}</option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                   </TableCell>
                   <TableCell onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1.5">
-                      <Truck size={13} className="text-neutral-400" />
-                      <select
+                      <Truck size={13} className="text-neutral-500" />
+                      <Select
                         value={p.dia_entrega ?? ''}
                         onChange={(e) => actualizarDiaProveedor(p.id, 'dia_entrega', e.target.value)}
-                        className="text-xs border border-neutral-200 rounded px-1.5 py-1 text-neutral-600"
+                        className="text-xs border px-1.5 py-1 text-neutral-600"
                       >
                         <option value="">Sin día fijo</option>
                         {DIAS_SEMANA.map((d, i) => (
                           <option key={i} value={i}>{d}</option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
@@ -250,7 +251,7 @@ export default function Proveedores() {
 
       {/* MODAL: NUEVO PROVEEDOR */}
       <Dialog open={modalAbierto} onOpenChange={setModalAbierto}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Nuevo proveedor</DialogTitle>
           </DialogHeader>
@@ -259,7 +260,7 @@ export default function Proveedores() {
             <Input placeholder="Persona de contacto (opcional)" value={contacto} onChange={(e) => setContacto(e.target.value)} />
             <Input placeholder="Teléfono (opcional)" value={telefono} onChange={(e) => setTelefono(e.target.value)} />
             <DialogFooter className="mt-2">
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : 'Guardar proveedor'}
               </Button>
             </DialogFooter>
@@ -269,7 +270,7 @@ export default function Proveedores() {
 
       {/* MODAL: PRODUCTOS QUE VENDE ESTE PROVEEDOR */}
       <Dialog open={modalProductos} onOpenChange={setModalProductos}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Productos de {proveedorSeleccionado?.nombre}</DialogTitle>
           </DialogHeader>
@@ -279,9 +280,9 @@ export default function Proveedores() {
               value={busquedaProducto}
               onChange={(e) => setBusquedaProducto(e.target.value)}
             />
-            <div className="max-h-64 overflow-y-auto border border-neutral-200 rounded-lg divide-y divide-neutral-100">
+            <div className="max-h-64 overflow-y-auto border border-neutral-200 rounded-control divide-y divide-neutral-100">
               {productosFiltradosModal.length === 0 ? (
-                <p className="p-4 text-sm text-neutral-400">No hay productos que coincidan.</p>
+                <p className="p-4 text-sm text-neutral-500">No hay productos que coincidan.</p>
               ) : (
                 productosFiltradosModal.map((p) => (
                   <label
@@ -298,12 +299,12 @@ export default function Proveedores() {
                 ))
               )}
             </div>
-            <p className="text-xs text-neutral-400">{seleccionados.size} producto(s) seleccionado(s)</p>
+            <p className="text-xs text-neutral-500">{seleccionados.size} producto(s) seleccionado(s)</p>
             <DialogFooter className="mt-1">
               <Button
                 onClick={guardarProductosProveedor}
                 disabled={guardandoProductos}
-                className="bg-neutral-900 hover:bg-neutral-800 w-full"
+                className="w-full"
               >
                 {guardandoProductos ? 'Guardando...' : 'Guardar'}
               </Button>

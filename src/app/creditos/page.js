@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { Plus, Landmark, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
@@ -99,17 +100,17 @@ export default function Creditos() {
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-5 flex-wrap gap-3 cab-movil">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Créditos del negocio</h1>
-          <p className="text-sm text-neutral-500 mt-1">Préstamos y gastos fijos mensuales</p>
+          <h1 className="titulo-pagina">Créditos del negocio</h1>
+          <p className="subtitulo-pagina">Préstamos y gastos fijos mensuales</p>
         </div>
-        <Button onClick={() => setModalNuevo(true)} className="bg-neutral-900 text-white">
+        <Button onClick={() => setModalNuevo(true)}>
           <Plus size={16} className="mr-1" /> Nuevo crédito
         </Button>
       </div>
 
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5 mb-5">
+      <div className="tarjeta p-5 mb-5">
         <p className="text-xs text-neutral-500 mb-1">Total de cuotas mensuales</p>
         <p className="text-2xl font-bold text-neutral-900">Q{totalCuotasMensuales.toFixed(2)}</p>
       </div>
@@ -117,7 +118,7 @@ export default function Creditos() {
       {cargando ? (
         <p className="text-sm text-neutral-500">Cargando...</p>
       ) : creditos.length === 0 ? (
-        <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-8 text-center">
+        <div className="tarjeta p-8 text-center">
           <Landmark size={26} className="text-neutral-300 mx-auto mb-2" />
           <p className="text-sm text-neutral-500">Todavía no tienes créditos registrados.</p>
         </div>
@@ -126,18 +127,18 @@ export default function Creditos() {
           {creditos.map((c) => {
             const progreso = c.monto_total ? Math.min((c.pagado / c.monto_total) * 100, 100) : null
             return (
-              <div key={c.id} className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+              <div key={c.id} className="tarjeta p-5">
                 <div className="flex items-start justify-between mb-2">
                   <div>
                     <p className="text-sm font-semibold text-neutral-800">{c.nombre}</p>
-                    <p className="text-xs text-neutral-400">{c.categoria || 'Sin categoría'}</p>
+                    <p className="text-xs text-neutral-500">{c.categoria || 'Sin categoría'}</p>
                   </div>
                   <span className="text-xs bg-primary-50 text-primary-600 rounded-full px-2.5 py-1 font-semibold">
                     Día {c.dia_pago || '—'}
                   </span>
                 </div>
 
-                <p className="text-lg font-bold text-neutral-900 mt-2">Q{Number(c.cuota_mensual).toFixed(2)}<span className="text-xs font-normal text-neutral-400"> / mes</span></p>
+                <p className="text-lg font-bold text-neutral-900 mt-2">Q{Number(c.cuota_mensual).toFixed(2)}<span className="text-xs font-normal text-neutral-500"> / mes</span></p>
 
                 {c.monto_total && (
                   <div className="mt-3">
@@ -146,7 +147,7 @@ export default function Creditos() {
                       <span>Saldo: Q{Number(c.saldo_pendiente).toFixed(2)}</span>
                     </div>
                     <div className="h-1.5 bg-neutral-100 rounded-full overflow-hidden">
-                      <div className="h-full gradient-primary rounded-full" style={{ width: `${progreso}%` }} />
+                      <div className="h-full bg-primary-400 rounded-full" style={{ width: `${progreso}%` }} />
                     </div>
                   </div>
                 )}
@@ -170,13 +171,13 @@ export default function Creditos() {
           <DialogHeader><DialogTitle>Nuevo crédito</DialogTitle></DialogHeader>
           <form onSubmit={crearCredito} className="grid gap-3 mt-2">
             <Input placeholder="Nombre (ej. Préstamo refrigerador)" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} required />
-            <select
+            <Select
               value={form.categoria}
               onChange={(e) => setForm({ ...form, categoria: e.target.value })}
-              className="border border-neutral-200 rounded-2xl px-3 py-2 text-sm bg-white/70"
+              className="border py-2"
             >
               {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            </Select>
             <div className="grid grid-cols-2 gap-3">
               <Input placeholder="Monto total (opcional)" type="number" step="0.01" value={form.monto_total} onChange={(e) => setForm({ ...form, monto_total: e.target.value })} />
               <Input placeholder="Cuota mensual *" type="number" step="0.01" value={form.cuota_mensual} onChange={(e) => setForm({ ...form, cuota_mensual: e.target.value })} required />
@@ -186,7 +187,7 @@ export default function Creditos() {
               <Input placeholder="Fecha de inicio" type="date" value={form.fecha_inicio} onChange={(e) => setForm({ ...form, fecha_inicio: e.target.value })} />
             </div>
             <DialogFooter>
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 text-white w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : 'Crear crédito'}
               </Button>
             </DialogFooter>
@@ -200,7 +201,7 @@ export default function Creditos() {
           <div className="grid gap-3 mt-2">
             <Input placeholder="Monto" type="number" step="0.01" value={montoPago} onChange={(e) => setMontoPago(e.target.value)} autoFocus />
             <DialogFooter>
-              <Button onClick={registrarPago} disabled={guardandoPago} className="bg-neutral-900 text-white w-full">
+              <Button onClick={registrarPago} disabled={guardandoPago} className="w-full">
                 {guardandoPago ? 'Guardando...' : 'Registrar pago'}
               </Button>
             </DialogFooter>

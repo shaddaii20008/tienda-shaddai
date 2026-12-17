@@ -34,7 +34,7 @@ export default function Login() {
         initial={{ opacity: 0, y: 20, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.4, ease: 'easeOut' }}
-        className="w-full max-w-sm glass-strong rounded-3xl shadow-ios-lg p-8"
+        className="w-full max-w-sm tarjeta shadow-pop p-8"
       >
         <motion.div
           initial={{ scale: 0 }}
@@ -49,26 +49,26 @@ export default function Login() {
 
         <form onSubmit={iniciarSesion} className="grid gap-3">
           <div className="relative">
-            <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400" />
+            <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
             <input
               type="email"
               placeholder="Correo"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full bg-white/70 backdrop-blur-sm border border-white/60 rounded-2xl pl-10 pr-4 py-3 text-sm text-neutral-800 placeholder:text-neutral-400 outline-none focus:ring-2 focus:ring-primary-500/30"
+              className="w-full bg-white border border-neutral-300 rounded-control pl-10 pr-4 h-10 text-sm text-neutral-900 placeholder:text-neutral-500 outline-none focus:border-primary-700 focus:ring-[3px] focus:ring-primary-700/20"
             />
           </div>
 
           <div className="relative">
-            <Lock size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400" />
+            <Lock size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
             <input
               type="password"
               placeholder="Contraseña"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full bg-white/70 backdrop-blur-sm border border-white/60 rounded-2xl pl-10 pr-4 py-3 text-sm text-neutral-800 placeholder:text-neutral-400 outline-none focus:ring-2 focus:ring-primary-500/30"
+              className="w-full bg-white border border-neutral-300 rounded-control pl-10 pr-4 h-10 text-sm text-neutral-900 placeholder:text-neutral-500 outline-none focus:border-primary-700 focus:ring-[3px] focus:ring-primary-700/20"
             />
           </div>
 
@@ -76,7 +76,7 @@ export default function Login() {
             whileTap={{ scale: 0.97 }}
             type="submit"
             disabled={cargando}
-            className="bg-neutral-900 text-white rounded-md py-3 text-sm font-semibold shadow-ios mt-2 disabled:opacity-60 press-scale"
+            className="bg-neutral-900 hover:bg-neutral-800 text-white rounded-control h-11 text-sm font-semibold mt-2 disabled:opacity-60"
           >
             {cargando ? 'Ingresando...' : 'Ingresar'}
           </motion.button>

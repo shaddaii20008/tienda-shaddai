@@ -59,23 +59,23 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/40 z-40 md:hidden"
+            className="fixed inset-0 bg-neutral-900/25 backdrop-blur-sm z-40 md:hidden"
           />
           <motion.aside
             initial={{ x: '-100%' }}
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'tween', duration: 0.25 }}
-            className="fixed left-0 top-0 h-screen w-72 glass-strong z-50 md:hidden flex flex-col px-3 py-4 shadow-ios-lg"
+            className="fixed left-0 top-0 h-screen w-72 tarjeta-fuerte !rounded-none !rounded-r-[28px] z-50 md:hidden flex flex-col px-3 py-4 shadow-ios-lg"
           >
             <div className="flex items-center justify-between px-2 mb-5">
               <div className="flex items-center gap-2">
                 <img src="/logo-icono.png" alt="Tienda Shaddai" className="h-8 w-auto" />
-                <p className="text-sm font-bold text-neutral-900">TIENDA SHADDAI</p>
+                <p className="font-display text-sm font-bold tracking-tight text-neutral-900">TIENDA SHADDAI</p>
               </div>
               <button
                 onClick={onClose}
-                className="w-8 h-8 rounded-md flex items-center justify-center text-neutral-500 hover:bg-white/60"
+                className="icon-btn"
               >
                 <X size={18} />
               </button>
@@ -91,8 +91,8 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
                     <div key={l.label}>
                       <button
                         onClick={() => setGrupoAbierto(expandido ? null : l.label)}
-                        className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors ${
-                          rutaEnGrupo && !expandido ? 'gradient-primary font-semibold shadow-ios' : 'text-neutral-600 hover:bg-white/60'
+                        className={`relative w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full text-sm font-display transition-colors ${
+                          rutaEnGrupo && !expandido ? 'bg-neutral-900 text-white font-semibold' : 'text-neutral-600 hover:bg-white/70'
                         }`}
                       >
                         <Icon size={17} />
@@ -101,7 +101,7 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
                       </button>
 
                       {expandido && (
-                        <div className="mt-0.5 ml-4 pl-3 border-l border-neutral-200 space-y-0.5">
+                        <div className="mt-0.5 ml-4 pl-3 border-l-2 border-white space-y-0.5">
                           {l.children.map((c) => {
                             const CIcon = c.icon
                             const active = pathname === c.href
@@ -110,8 +110,8 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
                                 key={c.href}
                                 href={c.href}
                                 onClick={onClose}
-                                className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${
-                                  active ? 'bg-primary-50 text-primary-700 font-semibold' : 'text-neutral-500 hover:bg-white/60'
+                                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-full text-sm transition-colors ${
+                                  active ? 'bg-white text-neutral-900 font-semibold' : 'text-neutral-600 hover:bg-white/70'
                                 }`}
                               >
                                 {CIcon && <CIcon size={15} />}
@@ -132,14 +132,14 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
                     key={l.href}
                     href={l.href}
                     onClick={onClose}
-                    className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors ${
-                      active ? 'text-neutral-900 font-semibold' : 'text-neutral-600 hover:bg-white/60'
+                    className={`relative flex items-center gap-2.5 px-3.5 py-2.5 rounded-full text-sm font-display transition-colors ${
+                      active ? 'text-white font-semibold' : 'text-neutral-600 hover:bg-white/70'
                     }`}
                   >
                     {active && (
                       <motion.div
                         layoutId="mobile-sidebar-active-pill"
-                        className="absolute inset-0 gradient-primary rounded-xl -z-10 shadow-ios"
+                        className="absolute inset-0 bg-neutral-900 rounded-full -z-10"
                         transition={{ type: 'spring', bounce: 0.2, duration: 0.4 }}
                       />
                     )}
@@ -150,14 +150,14 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
               })}
             </nav>
 
-            <div className="mt-4 pt-3 border-t border-neutral-100 space-y-0.5">
+            <div className="mt-4 pt-3 border-t border-white/80 space-y-0.5">
               <AperturaCajaDiaria />
 
               {tieneAcceso('configuracion') && (
                 <Link
                   href="/configuracion"
                   onClick={onClose}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-neutral-600 hover:bg-neutral-100"
+                  className="flex items-center gap-2.5 px-3.5 py-2 rounded-full text-sm text-neutral-600 hover:bg-white/70"
                 >
                   <div
                     className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold shrink-0"
@@ -170,7 +170,7 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
               )}
               <button
                 onClick={cerrarSesion}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-tertiary-500 hover:bg-tertiary-50"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-sm text-tertiary-500 hover:bg-tertiary-50"
               >
                 <LogOut size={17} /> Cerrar sesión
               </button>

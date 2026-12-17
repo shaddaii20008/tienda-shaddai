@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import { RotateCcw, DollarSign, TrendingUp, Package, Ban } from 'lucide-react'
+import { RotateCcw, DollarSign, TrendingUp, Package, Ban, Printer, ChevronDown, ChevronUp, Search, Receipt } from 'lucide-react'
+import { coincide } from '@/lib/buscar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -32,7 +33,9 @@ function fechaDesde(rango) {
 }
 
 export default function Reportes() {
-  const [vista, setVista] = useState('ventas')
+  const [vista, setVista] = useState('tickets')
+  const [busquedaTicket, setBusquedaTicket] = useState('')
+  const [ticketAbierto, setTicketAbierto] = useState(null)
 
   const [ventas, setVentas] = useState([])
   const [cargandoVentas, setCargandoVentas] = useState(true)
@@ -48,13 +51,28 @@ export default function Reportes() {
 
   async function cargarVentas() {
     setCargandoVentas(true)
-    let query = supabase.from('reporte_ventas').select('*').order('fecha', { ascending: false })
+    // Supabase entrega máximo 1000 filas por consulta: se leen por páginas (hasta 10 000 líneas de venta)
     const desde = fechaDesde(rango)
-    if (desde) query = query.gte('fecha', desde)
-
-    const { data, error } = await query
-    if (error) toast.error('Error al cargar el reporte', { description: error.message })
-    setVentas(Array.isArray(data) ? data.filter(Boolean) : [])
+    const TAM = 1000
+    let todas = []
+    for (let pagina = 0; pagina < 10; pagina++) {
+      let query = supabase
+        .from('reporte_ventas')
+        .select('*')
+        .order('fecha', { ascending: false })
+        .order('detalle_id', { ascending: true })
+        .range(pagina * TAM, pagina * TAM + TAM - 1)
+      if (desde) query = query.gte('fecha', desde)
+      const { data, error } = await query
+      if (error) {
+        toast.error('Error al cargar el reporte', { description: error.message })
+        break
+      }
+      const filas = Array.isArray(data) ? data.filter(Boolean) : []
+      todas = todas.concat(filas)
+      if (filas.length < TAM) break
+    }
+    setVentas(todas)
     setCargandoVentas(false)
   }
 
@@ -67,7 +85,7 @@ export default function Reportes() {
   }
 
   useEffect(() => {
-    if (vista === 'ventas') cargarVentas()
+    if (vista === 'ventas' || vista === 'tickets') cargarVentas()
     else cargarInventario()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vista, rango])
@@ -153,36 +171,242 @@ export default function Reportes() {
     setGuardandoDevolucion(false)
   }
 
+  // ===== TICKETS: las líneas de venta se agrupan por venta =====
+  const tickets = useMemo(() => {
+    const mapa = new Map()
+    ventas.forEach((v) => {
+      if (!v?.venta_id) return
+      if (!mapa.has(v.venta_id)) {
+        mapa.set(v.venta_id, {
+          id: v.venta_id,
+          codigo: String(v.venta_id).replace(/-/g, '').slice(-6).toUpperCase(),
+          fecha: v.fecha,
+          cliente: v.cliente_nombre || '',
+          tipoPago: v.tipo_pago,
+          anulada: !!v.anulada,
+          lineas: [],
+          total: 0,
+        })
+      }
+      const t = mapa.get(v.venta_id)
+      t.lineas.push(v)
+      t.total += Number(v.subtotal || 0)
+    })
+    return [...mapa.values()]
+  }, [ventas])
+
+  const ticketsFiltrados = tickets.filter((t) =>
+    coincide(busquedaTicket, t.codigo, t.cliente, ...t.lineas.map((l) => l.producto_nombre))
+  )
+  const ticketsValidos = ticketsFiltrados.filter((t) => !t.anulada)
+  const totalValidos = ticketsValidos.reduce((s, t) => s + t.total, 0)
+
+  function imprimirComprobante(t) {
+    const ventana = window.open('', '_blank', 'width=380,height=650')
+    if (!ventana) {
+      toast.error('El navegador bloqueó la ventana de impresión', { description: 'Permite ventanas emergentes para este sitio' })
+      return
+    }
+    const esc = (x) => String(x ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+    const filas = t.lineas.map((l) => {
+      const cant = Number(l.cantidad || 0)
+      const sub = Number(l.subtotal || 0)
+      return `<tr><td style="padding:2px 0;">${esc(l.producto_nombre || '—')} x${cant}</td><td style="padding:2px 0; text-align:right;">Q${sub.toFixed(2)}</td></tr>`
+    }).join('')
+    const fecha = t.fecha ? new Date(t.fecha) : null
+    ventana.document.write(`
+      <html><head><title>Comprobante</title>
+      <style>
+        body { font-family: 'Courier New', monospace; font-size: 12px; width: 280px; margin: 0 auto; padding: 16px 8px; color: #111; }
+        h2 { text-align: center; margin: 0 0 2px; font-size: 15px; }
+        p { margin: 2px 0; } .center { text-align: center; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        hr { border: none; border-top: 1px dashed #999; margin: 8px 0; }
+        .total { font-weight: bold; font-size: 14px; border-top: 1px dashed #111; margin-top: 8px; padding-top: 6px; display: flex; justify-content: space-between; }
+      </style></head><body>
+        <h2>TIENDA SHADDAI</h2>
+        <p class="center">Comprobante de venta</p>
+        <hr />
+        <p>Ticket: #${esc(t.codigo)}</p>
+        <p>${fecha ? fecha.toLocaleDateString('es-GT') + ' ' + fecha.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }) : ''}</p>
+        <p>Cliente: ${esc(t.cliente || 'Mostrador')}</p>
+        <p>Pago: ${t.tipoPago === 'contado' ? 'Contado' : 'Crédito'}</p>
+        ${t.anulada ? '<p><b>*** VENTA ANULADA ***</b></p>' : ''}
+        <table>${filas}</table>
+        <div class="total"><span>TOTAL</span><span>Q${t.total.toFixed(2)}</span></div>
+        <p class="center" style="margin-top:14px;">¡Gracias por su compra!</p>
+        <script>window.onload = function () { window.print(); }<\/script>
+      </body></html>`)
+    ventana.document.close()
+  }
+
   const totalCosto = inventario.reduce((s, p) => s + Number(p?.valor_inventario_costo || 0), 0)
   const totalVenta = inventario.reduce((s, p) => s + Number(p?.valor_inventario_venta || 0), 0)
   const gananciaPotencial = inventario.reduce((s, p) => s + Number(p?.ganancia_potencial_stock || 0), 0)
 
   return (
     <div className="w-full">
-      <h1 className="text-2xl font-bold text-neutral-900 mb-1">Reportes</h1>
+      <h1 className="titulo-pagina mb-1">Reportes</h1>
       <p className="text-sm text-neutral-500 mb-5">Ventas, devoluciones e inventario con ganancias</p>
 
       {/* PESTAÑAS */}
-      <div className="flex gap-2 mb-5">
+      <div className="flex gap-2 mb-5 grid-movil">
         <button
-          onClick={() => setVista('ventas')}
-          className={`px-5 py-2.5 rounded-md text-sm font-medium transition-colors ${
-            vista === 'ventas' ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-500 border border-neutral-200'
+          onClick={() => setVista('tickets')}
+          className={`chip ${
+            vista === 'tickets' ? 'chip-on' : 'chip-off'
           }`}
         >
-          Ventas recientes
+          Tickets
+        </button>
+        <button
+          onClick={() => setVista('ventas')}
+          className={`chip ${
+            vista === 'ventas' ? 'chip-on' : 'chip-off'
+          }`}
+        >
+          Por producto
         </button>
         <button
           onClick={() => setVista('inventario')}
-          className={`px-5 py-2.5 rounded-md text-sm font-medium transition-colors ${
-            vista === 'inventario' ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-500 border border-neutral-200'
+          className={`chip ${
+            vista === 'inventario' ? 'chip-on' : 'chip-off'
           }`}
         >
           Inventario (ganancias)
         </button>
       </div>
 
-      {/* ===== VISTA: VENTAS ===== */}
+      {/* ===== VISTA: TICKETS ===== */}
+      {vista === 'tickets' && (
+        <>
+          <div className="flex flex-wrap items-center gap-2 mb-4 grid-movil">
+            <div className="flex gap-1.5 grid-movil ancho-total">
+              {[
+                { id: 'hoy', label: 'Hoy' },
+                { id: 'semana', label: '7 días' },
+                { id: 'mes', label: '30 días' },
+                { id: 'todo', label: 'Todo' },
+              ].map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => setRango(r.id)}
+                  className={`chip ${
+                    rango === r.id ? 'chip-on' : 'chip-off'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative flex-1 min-w-[220px] ancho-total">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+              <Input
+                value={busquedaTicket}
+                onChange={(e) => setBusquedaTicket(e.target.value)}
+                data-buscar placeholder="Buscar por producto, cliente o número de ticket..."
+                className="pl-9"
+              />
+            </div>
+          </div>
+
+          {!cargandoVentas && (
+            <p className="text-sm text-neutral-500 mb-3">
+              <span className="font-semibold text-neutral-800">{ticketsValidos.length}</span> ticket{ticketsValidos.length !== 1 ? 's' : ''} · vendido{' '}
+              <span className="font-semibold text-neutral-800">Q{totalValidos.toFixed(2)}</span>
+              {ticketsFiltrados.length > ticketsValidos.length && ` · ${ticketsFiltrados.length - ticketsValidos.length} anulado(s)`}
+            </p>
+          )}
+
+          <div className="flex flex-col gap-2">
+            {cargandoVentas ? (
+              <p className="p-6 text-sm text-neutral-500 tarjeta">Cargando...</p>
+            ) : ticketsFiltrados.length === 0 ? (
+              <p className="p-6 text-sm text-neutral-500 tarjeta">No hay tickets en este rango.</p>
+            ) : (
+              ticketsFiltrados.map((t) => {
+                const abierto = ticketAbierto === t.id
+                const articulos = t.lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0)
+                const fecha = t.fecha ? new Date(t.fecha) : null
+                return (
+                  <div key={t.id} className={`tarjeta overflow-hidden ${t.anulada ? 'opacity-60' : ''}`}>
+                    <button
+                      type="button"
+                      onClick={() => setTicketAbierto(abierto ? null : t.id)}
+                      className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-neutral-50"
+                    >
+                      <Receipt size={18} className="text-neutral-500 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-neutral-900 flex flex-wrap items-center gap-x-2">
+                          <span>Ticket #{t.codigo}</span>
+                          {t.anulada && <span className="text-[10px] font-semibold text-tertiary-500">ANULADO</span>}
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                            t.tipoPago === 'contado' ? 'bg-primary-50 text-primary-700' : 'bg-secondary-100 text-neutral-700'
+                          }`}>
+                            {t.tipoPago === 'contado' ? 'Contado' : 'Crédito'}
+                          </span>
+                        </p>
+                        <p className="text-xs text-neutral-500 truncate">
+                          {fecha ? `${fecha.toLocaleDateString('es-GT', { day: '2-digit', month: '2-digit', year: '2-digit' })} · ${fecha.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })}` : '—'}
+                          {' · '}{articulos} artículo{articulos !== 1 ? 's' : ''}
+                          {' · '}{t.cliente || 'Mostrador'}
+                        </p>
+                      </div>
+                      <span className={`text-base font-extrabold shrink-0 ${t.anulada ? 'line-through text-neutral-500' : 'text-neutral-900'}`}>Q{t.total.toFixed(2)}</span>
+                      {abierto ? <ChevronUp size={18} className="text-neutral-500 shrink-0" /> : <ChevronDown size={18} className="text-neutral-500 shrink-0" />}
+                    </button>
+
+                    {abierto && (
+                      <div className="border-t border-neutral-100 px-4 py-3 bg-neutral-50/60">
+                        <div className="grid gap-1.5">
+                          {t.lineas.map((l) => {
+                            const cant = Number(l.cantidad || 0)
+                            const dev = Number(l.cantidad_devuelta || 0)
+                            const disponible = cant - dev
+                            return (
+                              <div key={l.detalle_id} className="flex items-center gap-2 text-sm">
+                                <span className="font-medium text-neutral-800 flex-1 min-w-0 truncate">{l.producto_nombre || '—'}</span>
+                                <span className="text-neutral-500 shrink-0">×{cant}</span>
+                                {dev > 0 && <span className="text-[11px] font-semibold text-tertiary-500 shrink-0">devuelto {dev}</span>}
+                                <span className="w-20 text-right font-medium text-neutral-800 shrink-0">Q{Number(l.subtotal || 0).toFixed(2)}</span>
+                                {!t.anulada && disponible > 0 ? (
+                                  <button
+                                    onClick={() => abrirDevolucion(l)}
+                                    className="h-8 px-2 rounded-control inline-flex items-center gap-1 text-xs font-semibold text-tertiary-500 hover:bg-tertiary-50 shrink-0"
+                                    title="Devolver este producto"
+                                  >
+                                    <RotateCcw size={13} /> Devolver
+                                  </button>
+                                ) : <span className="w-[78px] shrink-0" />}
+                              </div>
+                            )
+                          })}
+                        </div>
+                        <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-neutral-200">
+                          <Button size="sm" type="button" variant="outline" onClick={() => imprimirComprobante(t)}>
+                            <Printer size={15} className="mr-1.5" /> Imprimir comprobante
+                          </Button>
+                          {!t.anulada && (
+                            <Button size="sm"
+                              type="button"
+                              variant="danger"
+                              onClick={() => abrirConfirmarAnular(t.id, `el ticket #${t.codigo} (Q${t.total.toFixed(2)})`)}
+                            >
+                              <Ban size={15} className="mr-1.5" /> Anular ticket completo
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ===== VISTA: VENTAS (línea por línea) ===== */}
       {vista === 'ventas' && (
         <>
           <div className="flex gap-1.5 mb-4">
@@ -195,8 +419,8 @@ export default function Reportes() {
               <button
                 key={r.id}
                 onClick={() => setRango(r.id)}
-                className={`px-4 py-2 rounded-md text-xs font-medium transition-colors ${
-                  rango === r.id ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-500 border border-neutral-200'
+                className={`chip ${
+                  rango === r.id ? 'chip-on' : 'chip-off'
                 }`}
               >
                 {r.label}
@@ -204,7 +428,7 @@ export default function Reportes() {
             ))}
           </div>
 
-          <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div className="tarjeta overflow-hidden">
             {cargandoVentas ? (
               <p className="p-6 text-sm text-neutral-500">Cargando...</p>
             ) : ventas.length === 0 ? (
@@ -258,15 +482,15 @@ export default function Reportes() {
                               {disponible > 0 && (
                                 <button
                                   onClick={() => abrirDevolucion(v)}
-                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                                  className="icon-btn icon-btn-danger"
                                   title="Registrar devolución"
                                 >
                                   <RotateCcw size={15} />
                                 </button>
                               )}
                               <button
-                                onClick={() => abrirConfirmarAnular(v.venta_id, v.producto_nombre)}
-                                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                                onClick={() => abrirConfirmarAnular(v.venta_id, `la venta de ${v.producto_nombre || 'este producto'}`)}
+                                className="icon-btn"
                                 title="Anular venta completa"
                               >
                                 <Ban size={15} />
@@ -293,7 +517,7 @@ export default function Reportes() {
             <StatCard icon={Package} color="purple" label="Ganancia potencial" value={`Q${gananciaPotencial.toFixed(2)}`} />
           </div>
 
-          <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div className="tarjeta overflow-hidden">
             {cargandoInventario ? (
               <p className="p-6 text-sm text-neutral-500">Cargando...</p>
             ) : inventario.length === 0 ? (
@@ -336,15 +560,15 @@ export default function Reportes() {
 
       {/* MODAL CONFIRMAR ANULAR VENTA */}
       <Dialog open={!!ventaAAnular} onOpenChange={(open) => !open && setVentaAAnular(null)}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Anular venta completa</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 mt-1">
             <p className="text-sm text-neutral-600">
-              Vas a anular la venta de <span className="font-semibold text-neutral-800">{ventaAAnular?.nombre}</span>.
+              Vas a anular <span className="font-semibold text-neutral-800">{ventaAAnular?.nombre}</span>.
             </p>
-            <ul className="text-xs text-neutral-500 space-y-1 bg-neutral-50 rounded-xl p-3">
+            <ul className="text-xs text-neutral-500 space-y-1 mosaico p-3">
               <li>• Se restaurará el stock de todos sus productos</li>
               <li>• Si fue al contado, se revierte el ingreso en Caja</li>
               <li>• Si fue a crédito, la deuda del cliente baja</li>
@@ -373,7 +597,7 @@ export default function Reportes() {
 
       {/* MODAL DEVOLUCIÓN */}
       <Dialog open={!!filaDevolucion} onOpenChange={cerrarModalDevolucion}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Registrar devolución</DialogTitle>
           </DialogHeader>

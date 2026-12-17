@@ -20,8 +20,8 @@ export function DatosProvider({ children }) {
     setCargados((c) => ({ ...c, productos: true }))
   }
 
-  async function cargarClientes(forzar = false) {
-    if (cargados.clientes && !forzar) return
+  // Los clientes SIEMPRE se vuelven a leer (el saldo cambia con cada venta a crédito o abono; así nunca se ve un saldo viejo).
+  async function cargarClientes() {
     const { data } = await supabase.from('clientes_con_saldo').select('*').order('nombre')
     setClientes(data || [])
     setCargados((c) => ({ ...c, clientes: true }))

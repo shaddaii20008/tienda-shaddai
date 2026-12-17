@@ -4,31 +4,40 @@ import { useState, useEffect, useDeferredValue } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { coincide, palabras } from '@/lib/buscar'
-import { Plus, Pencil, Trash2, Search, AlertTriangle, Truck, ScanBarcode, Loader2, Download, Upload, Camera, Star, Tag, X, Sparkles } from 'lucide-react'
+import { Plus, Pencil, Trash2, Search, Truck, ScanBarcode, Loader2, Download, Upload, Camera, Tag, X, Sparkles, ImagePlus, ChevronDown, ChevronUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import {
-  Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
-} from '@/components/ui/table'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import ListaProductosSinCodigo from '@/components/ListaProductosSinCodigo'
+import FotoProductoModal from '@/components/FotoProductoModal'
+import { colorAvatar, inicialDe } from '@/lib/avatarColor'
 import { useEsMovil } from '@/lib/useEsMovil'
 import ModalImprimirEtiquetas from '@/components/ModalImprimirEtiquetas'
 import ModalSugerenciasCategoriasIA from '@/components/ModalSugerenciasCategoriasIA'
 import { useDatos } from '@/lib/DatosContext'
 import dynamic from 'next/dynamic'
+import { Select } from '@/components/ui/select'
+import ProductoModal from '@/components/ProductoModal'
+import { useConfirmar } from '@/components/ConfirmDialog'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 
-function formVacio() {
-  return {
-    nombre: '', codigo_barras: '', categoria_id: '', precio_compra: '', precio_venta: '',
-    stock: '', stock_minimo: '5',
+// Lee TODOS los vínculos producto ↔ proveedor (de 1000 en 1000) para saber a qué productos les falta proveedor
+async function leerVinculosProveedor() {
+  const mapa = {}
+  for (let desde = 0; desde < 50000; desde += 1000) {
+    const { data, error } = await supabase.from('producto_proveedores').select('producto_id, proveedor_id').range(desde, desde + 999)
+    if (error) return null
+    ;(data || []).forEach((v) => { (mapa[v.producto_id] ||= []).push(v.proveedor_id) })
+    if (!data || data.length < 1000) break
   }
+  return mapa
 }
+
+const LOTE_INVENTARIO = 40
 
 function Campo({ label, children }) {
   return (
@@ -40,29 +49,25 @@ function Campo({ label, children }) {
 }
 
 export default function Inventario() {
+  const confirmarAccion = useConfirmar()
   const {
     productos, cargarProductos,
     categorias, cargarCategorias,
     proveedores: proveedoresDisponibles, cargarProveedores: cargarProveedoresDisponibles,
   } = useDatos()
   const [cargando, setCargando] = useState(true)
+  const [vinculos, setVinculos] = useState(null) // producto_id -> [proveedor_id]; null mientras carga
+  const [soloSinFoto, setSoloSinFoto] = useState(false)
+  const [filtroProveedor, setFiltroProveedor] = useState('') // '' = todos | '__sin__' = sin proveedor | id de proveedor
+  const [filaAbierta, setFilaAbierta] = useState(null)
+  const [productoFoto, setProductoFoto] = useState(null)
+  const [limite, setLimite] = useState({ firma: '', n: LOTE_INVENTARIO })
   const [busqueda, setBusqueda] = useState('')
   const [filtroCategoria, setFiltroCategoria] = useState('')
+  const [filtroStock, setFiltroStock] = useState('') // '' | 'bajo' | 'sin'
 
-  const [modalAbierto, setModalAbierto] = useState(false)
-  const [combos, setCombos] = useState([])
-  const [nuevoComboNombre, setNuevoComboNombre] = useState('')
-  const [nuevoComboCantidad, setNuevoComboCantidad] = useState('')
-  const [nuevoComboPrecio, setNuevoComboPrecio] = useState('')
-  const [nuevoComboCodigoBarras, setNuevoComboCodigoBarras] = useState('')
-  const [editandoId, setEditandoId] = useState(null)
-  const [form, setForm] = useState(formVacio())
-  const [guardando, setGuardando] = useState(false)
 
-  const [proveedoresProducto, setProveedoresProducto] = useState([])
-  const [proveedoresSeleccionados, setProveedoresSeleccionados] = useState(new Set())
 
-  const [modalCategoria, setModalCategoria] = useState(false)
   const [modalActualizarOFF, setModalActualizarOFF] = useState(false)
   const [modalCamara, setModalCamara] = useState(false)
   const esMovil = useEsMovil() // la cámara solo se muestra en celular/tablet
@@ -80,13 +85,11 @@ export default function Inventario() {
   const [actualizandoOFF, setActualizandoOFF] = useState(false)
   const [progresoOFF, setProgresoOFF] = useState({ hecho: 0, total: 0 })
   const [resultadoOFF, setResultadoOFF] = useState(null)
-  const [nuevaCategoria, setNuevaCategoria] = useState('')
 
+  const [modalProducto, setModalProducto] = useState(null) // { producto, inicial, k }
   const [modalEscaneo, setModalEscaneo] = useState(false)
   const [codigoEscaneado, setCodigoEscaneado] = useState('')
   const [buscandoApi, setBuscandoApi] = useState(false)
-  const [imagenApi, setImagenApi] = useState(null)
-  const [mostrarFormEscaneo, setMostrarFormEscaneo] = useState(false)
 
   useEffect(() => {
     async function cargarTodo() {
@@ -95,6 +98,7 @@ export default function Inventario() {
       setCargando(false)
     }
     cargarTodo()
+    leerVinculosProveedor().then((m) => setVinculos(m || {}))
   }, [])
 
   function alternarSeleccionEtiqueta(id) {
@@ -136,171 +140,15 @@ export default function Inventario() {
   }
 
   function abrirNuevo() {
-    setEditandoId(null)
-    setForm(formVacio())
-    setProveedoresProducto([])
-    setProveedoresSeleccionados(new Set())
-    setCombos([])
-    setNuevoComboNombre('')
-    setNuevoComboCantidad('')
-    setNuevoComboPrecio('')
-    setImagenApi(null)
-    setModalAbierto(true)
+    setModalProducto({ producto: null, inicial: null, k: Date.now() })
   }
 
-  async function abrirEditar(p) {
-    setEditandoId(p.id)
-    setForm({
-      nombre: p.nombre,
-      codigo_barras: p.codigo_barras || '',
-      categoria_id: p.categoria_id || '',
-      precio_compra: p.precio_compra,
-      precio_venta: p.precio_venta,
-      stock: p.stock,
-      stock_minimo: p.stock_minimo,
-    })
-    setImagenApi(p.imagen_url || null)
-    setModalAbierto(true)
-
-    const { data } = await supabase
-      .from('producto_proveedores')
-      .select('proveedor_id, proveedores(nombre)')
-      .eq('producto_id', p.id)
-    setProveedoresProducto((data || []).map((d) => d.proveedores?.nombre).filter(Boolean))
-    setProveedoresSeleccionados(new Set((data || []).map((d) => d.proveedor_id)))
-
-    const { data: combosData } = await supabase
-      .from('combos_producto')
-      .select('*')
-      .eq('producto_id', p.id)
-      .eq('activo', true)
-      .order('cantidad_base')
-    setCombos(Array.isArray(combosData) ? combosData : [])
-  }
-
-  async function agregarCombo() {
-    if (!editandoId) {
-      toast.error('Guarda el producto primero antes de agregar combos')
-      return
-    }
-    const cantidad = parseInt(nuevoComboCantidad)
-    const precio = parseFloat(nuevoComboPrecio)
-    if (!nuevoComboNombre.trim() || !cantidad || cantidad <= 0 || !precio || precio < 0) {
-      toast.error('Completa nombre, cantidad y precio del combo')
-      return
-    }
-
-    const codigoBarras = nuevoComboCodigoBarras.trim()
-
-    const { data, error } = await supabase
-      .from('combos_producto')
-      .insert({
-        producto_id: editandoId,
-        nombre: nuevoComboNombre.trim(),
-        cantidad_base: cantidad,
-        precio,
-        codigo_barras: codigoBarras || null,
-      })
-      .select()
-      .single()
-
-    if (error) {
-      if (error.code === '23505') {
-        toast.error('Ese código de barras ya está en uso por otro combo')
-      } else {
-        toast.error('Error al crear el combo', { description: error.message })
-      }
-      return
-    }
-
-    setCombos([...combos, data])
-    setNuevoComboNombre('')
-    setNuevoComboCantidad('')
-    setNuevoComboPrecio('')
-    setNuevoComboCodigoBarras('')
-    toast.success('Combo agregado', { description: data.nombre })
-  }
-
-  async function eliminarCombo(comboId) {
-    const { error } = await supabase.from('combos_producto').update({ activo: false }).eq('id', comboId)
-    if (error) {
-      toast.error('Error al eliminar el combo', { description: error.message })
-      return
-    }
-    setCombos(combos.filter((c) => c.id !== comboId))
-    toast.success('Combo eliminado')
-  }
-
-  function alternarProveedorSeleccionado(proveedorId) {
-    setProveedoresSeleccionados((actual) => {
-      const nuevo = new Set(actual)
-      if (nuevo.has(proveedorId)) nuevo.delete(proveedorId)
-      else nuevo.add(proveedorId)
-      return nuevo
-    })
-  }
-
-  async function guardarProducto(e) {
-    e.preventDefault()
-    setGuardando(true)
-
-    const eraNuevo = !editandoId
-
-    const payload = {
-      nombre: form.nombre,
-      codigo_barras: form.codigo_barras || null,
-      categoria_id: form.categoria_id || null,
-      precio_compra: parseFloat(form.precio_compra) || 0,
-      precio_venta: parseFloat(form.precio_venta) || 0,
-      stock: parseInt(form.stock) || 0,
-      stock_minimo: parseInt(form.stock_minimo) || 5,
-      imagen_url: imagenApi || null,
-    }
-
-    let productoId = editandoId
-    let error
-
-    if (editandoId) {
-      const resultado = await supabase.from('productos').update(payload).eq('id', editandoId)
-      error = resultado.error
-    } else {
-      const resultado = await supabase.from('productos').insert(payload).select().single()
-      error = resultado.error
-      if (resultado.data) productoId = resultado.data.id
-    }
-
-    if (error) {
-      toast.error('Error al guardar', { description: error.message })
-      setGuardando(false)
-      return
-    }
-
-    // Sincronizar proveedores seleccionados (borra y vuelve a insertar, simple y confiable)
-    if (productoId) {
-      await supabase.from('producto_proveedores').delete().eq('producto_id', productoId)
-      if (proveedoresSeleccionados.size > 0) {
-        const filas = Array.from(proveedoresSeleccionados).map((proveedor_id) => ({ producto_id: productoId, proveedor_id }))
-        await supabase.from('producto_proveedores').insert(filas)
-      }
-    }
-
-    if (eraNuevo && productoId) {
-      // Se queda abierto en modo edición (en vez de cerrarse) para poder
-      // agregarle combos/paquetes de una vez, sin cerrar y volver a abrir.
-      toast.success('Producto creado', { description: 'Ya podés agregarle combos o paquetes abajo, si tiene.' })
-      setEditandoId(productoId)
-      setCombos([])
-    } else {
-      toast.success('Producto actualizado', { description: form.nombre })
-      setModalAbierto(false)
-    }
-
-    cargarProductos(true)
-    setGuardando(false)
+  function abrirEditar(p) {
+    setModalProducto({ producto: p, inicial: null, k: Date.now() })
   }
 
   async function eliminarProducto(id, nombre) {
-    const confirmar = window.confirm(`¿Eliminar "${nombre}"?`)
+    const confirmar = await confirmarAccion(`¿Eliminar "${nombre}"?`)
     if (!confirmar) return
 
     const { error } = await supabase.from('productos').update({ activo: false }).eq('id', id)
@@ -312,26 +160,8 @@ export default function Inventario() {
     }
   }
 
-  // Al salir del campo de código de barras en el formulario normal,
-  // busca en Open Food Facts y rellena nombre (si está vacío) e imagen.
-  async function autocompletarDesdeCodigo() {
-    const codigo = form.codigo_barras.trim()
-    if (!codigo) return
-
-    const resultado = await buscarProductoOFF(codigo)
-    if (resultado.encontrado) {
-      setForm((f) => ({ ...f, nombre: f.nombre.trim() ? f.nombre : resultado.nombre }))
-      if (resultado.imagen) setImagenApi(resultado.imagen)
-      toast.success('Datos encontrados en Open Food Facts')
-    }
-  }
-
   function abrirModalEscaneo() {
-    setEditandoId(null)
-    setForm(formVacio())
     setCodigoEscaneado('')
-    setImagenApi(null)
-    setMostrarFormEscaneo(false)
     setModalEscaneo(true)
   }
 
@@ -357,30 +187,25 @@ export default function Inventario() {
     const codigo = (codigoParam ?? codigoEscaneado).trim()
     if (!codigo) return
 
-    setEditandoId(null)
-    setCodigoEscaneado(codigo)
-
-    // 2. Buscar en Open Food Facts (con caché compartida)
     setBuscandoApi(true)
-    setImagenApi(null)
     setModalEscaneo(true)
     const resultado = await buscarProductoOFF(codigo)
+    setBuscandoApi(false)
 
     if (resultado.encontrado) {
-      setForm({ ...formVacio(), nombre: resultado.nombre, codigo_barras: codigo })
-      setImagenApi(resultado.imagen)
       toast.success('Producto encontrado en la base de datos')
     } else {
-      setForm({ ...formVacio(), codigo_barras: codigo })
-      setImagenApi(null)
       toast.info(
         resultado.error ? 'No se pudo consultar la base de datos' : 'No se encontró en la base de datos',
         { description: 'Completa los datos manualmente' }
       )
     }
-
-    setBuscandoApi(false)
-    setMostrarFormEscaneo(true)
+    setModalEscaneo(false)
+    setModalProducto({
+      producto: null,
+      inicial: { nombre: resultado.encontrado ? resultado.nombre : '', codigo_barras: codigo, imagen_url: resultado.encontrado ? resultado.imagen : null },
+      k: Date.now(),
+    })
   }
 
   // Se dispara al presionar Enter en el buscador principal: si no hay
@@ -596,30 +421,6 @@ export default function Inventario() {
     setResultadoImportar(null)
   }
 
-  async function crearCategoria(e) {
-    e.preventDefault()
-    if (!nuevaCategoria.trim()) {
-      toast.error('Escribe un nombre de categoría')
-      return
-    }
-    const { data, error } = await supabase
-      .from('categorias')
-      .insert({ nombre: nuevaCategoria.trim() })
-      .select()
-      .single()
-
-    if (error) {
-      toast.error('Error al crear categoría', { description: error.message })
-      return
-    }
-
-    toast.success('Categoría creada', { description: data.nombre })
-    await cargarCategorias(true)
-    setForm({ ...form, categoria_id: data.id })
-    setNuevaCategoria('')
-    setModalCategoria(false)
-  }
-
   const busquedaDiferida = useDeferredValue(busqueda)
   const palabrasBusqueda = palabras(busquedaDiferida)
 
@@ -629,372 +430,328 @@ export default function Inventario() {
     return coincideTexto && coincideCategoria
   })
 
+  // ===== LISTA CON FOTOS: filtros de lo que falta, y desplegable por producto =====
+  const tieneProveedor = (p) => (vinculos?.[p.id]?.length || 0) > 0
+  const sinFotoTotal = productos.filter((p) => !p.imagen_url).length
+  const sinProveedorTotal = vinculos ? productos.filter((p) => !tieneProveedor(p)).length : null
+
+  const sinStockTotal = productos.filter((p) => Number(p.stock) <= 0).length
+  const stockBajoTotal = productos.filter((p) => Number(p.stock) > 0 && Number(p.stock) <= Number(p.stock_minimo)).length
+  const valorTienda = productos.reduce((t, p) => t + Math.max(0, Number(p.stock) || 0) * (Number(p.precio_compra) || 0), 0)
+
+  const listaMostrada = productosFiltrados.filter((p) =>
+    (!soloSinFoto || !p.imagen_url) && (filtroProveedor === '' || (filtroProveedor === '__sin__' ? !tieneProveedor(p) : (vinculos?.[p.id] || []).includes(filtroProveedor))) &&
+    (filtroStock === '' || (filtroStock === 'sin' ? Number(p.stock) <= 0 : Number(p.stock) > 0 && Number(p.stock) <= Number(p.stock_minimo)))
+  )
+  const firmaFiltros = `${busquedaDiferida}|${filtroCategoria}|${soloSinFoto}|${filtroProveedor}|${filtroStock}`
+  const limiteActual = limite.firma === firmaFiltros ? limite.n : LOTE_INVENTARIO
+  const listaVisible = listaMostrada.slice(0, limiteActual)
+
+  function abrirFila(p) {
+    setFilaAbierta((a) => (a === p.id ? null : p.id))
+  }
+
+  async function agregarProveedorFila(p, proveedorId) {
+    if (!proveedorId) return
+    const { error } = await supabase.from('producto_proveedores').insert({ producto_id: p.id, proveedor_id: proveedorId })
+    if (error) {
+      toast.error('No se pudo agregar el proveedor', { description: error.message })
+      return
+    }
+    setVinculos((v) => ({ ...(v || {}), [p.id]: [...((v || {})[p.id] || []), proveedorId] }))
+  }
+
+  async function quitarProveedorFila(p, proveedorId) {
+    const { error } = await supabase.from('producto_proveedores').delete().eq('producto_id', p.id).eq('proveedor_id', proveedorId)
+    if (error) {
+      toast.error('No se pudo quitar el proveedor', { description: error.message })
+      return
+    }
+    setVinculos((v) => ({ ...(v || {}), [p.id]: ((v || {})[p.id] || []).filter((x) => x !== proveedorId) }))
+  }
+
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+      <div className="flex items-start justify-between mb-5 flex-wrap gap-3 cab-movil">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Inventario</h1>
-          <p className="text-sm text-neutral-500 mt-1">
-            {productos.length} producto{productos.length !== 1 ? 's' : ''} registrado{productos.length !== 1 ? 's' : ''}
+          <h1 className="titulo-pagina">Productos e Inventario</h1>
+          <p className="subtitulo-pagina">
+            Administra precios, existencias, fotos y proveedores de tus productos.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button onClick={abrirNuevo} className="bg-neutral-900 hover:bg-neutral-800">
-            <Plus size={16} className="mr-1" /> Nuevo producto
+        <div className="flex gap-2 flex-wrap grid-movil">
+          <Button onClick={() => setModalImportar(true)} variant="outline">
+            <Upload size={16} /> Importar
+          </Button>
+          <Button onClick={exportarExcel} variant="outline">
+            <Download size={16} /> Exportar
+          </Button>
+          <Button onClick={abrirNuevo} variant="confirm">
+            <Plus size={16} /> Nuevo producto
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-4">
-        <div className="relative max-w-sm flex-1 min-w-[200px]">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+      {/* TARJETAS DE RESUMEN (tocar "Stock bajo" o "Sin stock" filtra la lista) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <div className="tarjeta p-4">
+          <div className="h-5 flex items-center"><p className="text-xs text-neutral-500">Total productos</p></div>
+          <p className="font-display text-3xl font-bold text-neutral-900 mt-2">{productos.length}</p>
+        </div>
+        <button type="button" onClick={() => setFiltroStock((f) => (f === 'bajo' ? '' : 'bajo'))} className={`tarjeta p-4 text-left transition-colors hover:border-warning-500 ${filtroStock === 'bajo' ? '!border-warning-500' : ''}`}>
+          <div className="h-5 flex items-center justify-between">
+            <p className="text-xs text-neutral-500">Stock bajo</p>
+            <Badge variant="warning">Revisar</Badge>
+          </div>
+          <p className="font-display text-3xl font-bold text-warning-500 mt-2">{stockBajoTotal}</p>
+        </button>
+        <button type="button" onClick={() => setFiltroStock((f) => (f === 'sin' ? '' : 'sin'))} className={`tarjeta p-4 text-left transition-colors hover:border-tertiary-500 ${filtroStock === 'sin' ? '!border-tertiary-500' : ''}`}>
+          <div className="h-5 flex items-center justify-between">
+            <p className="text-xs text-neutral-500">Sin stock</p>
+            <Badge variant="danger">Urgente</Badge>
+          </div>
+          <p className="font-display text-3xl font-bold text-tertiary-500 mt-2">{sinStockTotal}</p>
+        </button>
+        <div className="tarjeta p-4">
+          <div className="h-5 flex items-center"><p className="text-xs text-neutral-500">Valor en tienda <span className="text-neutral-500">(a costo)</span></p></div>
+          <p className="font-display text-3xl font-bold text-neutral-900 mt-2">Q{valorTienda.toLocaleString('es-GT', { maximumFractionDigits: 0 })}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-3 grid-movil">
+        <div className="relative flex-1 min-w-[220px] ancho-total">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
           <Input
-            placeholder="Buscar o escanear código..."
+            data-buscar placeholder="Buscar por nombre o código de barras..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && manejarEnterBusqueda()}
-            className="pl-9 rounded-md bg-white"
+            className="pl-9"
           />
         </div>
-        {esMovil && (
-          <Button onClick={() => setModalCamara(true)} variant="outline" className="border-neutral-200 shrink-0" title="Escanear con cámara">
-            <Camera size={16} />
-          </Button>
-        )}
-        <select
+        <Select
           value={filtroCategoria}
           onChange={(e) => setFiltroCategoria(e.target.value)}
-          className="border border-neutral-200 rounded-md pl-4 pr-8 py-2 text-sm text-neutral-600 bg-white"
+          className="!w-auto min-w-[170px] max-w-[220px] !rounded-full"
+          aria-label="Filtrar por categoría"
         >
           <option value="">Todas las categorías</option>
+          {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           <option value="__sin_categoria__">Sin categoría</option>
-          {categorias.map((c) => (
-            <option key={c.id} value={c.id}>{c.nombre}</option>
-          ))}
-        </select>
-        <Button
-          onClick={() => { setModalActualizarOFF(true); setResultadoOFF(null) }}
-          variant="outline"
-          className="border-neutral-200"
+        </Select>
+        <Select
+          value={filtroProveedor}
+          onChange={(e) => setFiltroProveedor(e.target.value)}
+          className="!w-auto min-w-[170px] max-w-[220px] !rounded-full"
+          aria-label="Filtrar por proveedor"
         >
-          Actualizar con Open Food Facts
-        </Button>
-        <Button onClick={exportarExcel} variant="outline" className="border-neutral-200">
-          <Download size={16} className="mr-1.5" /> Exportar
-        </Button>
-        <Button onClick={() => setModalImportar(true)} variant="outline" className="border-neutral-200">
-          <Upload size={16} className="mr-1.5" /> Importar
-        </Button>
-        <Button onClick={() => setModalCategoriasIA(true)} variant="outline" className="border-neutral-200">
-          <Sparkles size={16} className="mr-1.5 text-primary-600" /> Categorías con IA
-        </Button>
+          <option value="">Todos los proveedores</option>
+          {proveedoresDisponibles.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          <option value="__sin__">Sin proveedor{sinProveedorTotal !== null ? ` (${sinProveedorTotal})` : ''}</option>
+        </Select>
+        {esMovil && (
+          <Button onClick={() => setModalCamara(true)} className="shrink-0 !px-3.5 ancho-total" aria-label="Escanear con la cámara" title="Escanear con cámara">
+            <Camera size={20} />
+          </Button>
+        )}
         {seleccionadosEtiqueta.size > 0 && (
-          <Button onClick={abrirImprimirEtiquetas} disabled={generandoCodigos} className="bg-neutral-900 hover:bg-neutral-800">
-            <ScanBarcode size={16} className="mr-1.5" /> {generandoCodigos ? 'Preparando...' : `Imprimir etiquetas (${seleccionadosEtiqueta.size})`}
+          <Button onClick={abrirImprimirEtiquetas} disabled={generandoCodigos}>
+            <ScanBarcode size={16} /> {generandoCodigos ? 'Preparando...' : `Etiquetas (${seleccionadosEtiqueta.size})`}
           </Button>
         )}
       </div>
 
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+      {/* FILTROS: solo lo que falta */}
+      <div className="flex gap-2 overflow-x-auto pb-2 mb-2 -mx-1 px-1 grid-movil">
+        <button type="button" onClick={() => setFiltroStock((f) => (f === 'sin' ? '' : 'sin'))} className={`chip ${filtroStock === 'sin' ? 'chip-on' : 'chip-danger'}`}>
+          Sin stock ({sinStockTotal})
+        </button>
+        <button type="button" onClick={() => setSoloSinFoto((v) => !v)} className={`chip ${soloSinFoto ? 'chip-on' : 'chip-off'}`}>
+          Sin foto ({sinFotoTotal})
+        </button>
+      </div>
+      <div className="flex gap-1 mb-4 grid-movil">
+        <Button onClick={() => { setModalActualizarOFF(true); setResultadoOFF(null) }} variant="ghost" size="sm">
+          Actualizar con Open Food Facts
+        </Button>
+        <Button onClick={() => setModalCategoriasIA(true)} variant="ghost" size="sm">
+          <Sparkles size={14} className="text-primary-700" /> Categorías con IA
+        </Button>
+      </div>
+
+      <div>
         {cargando ? (
-          <p className="p-6 text-sm text-neutral-500">Cargando...</p>
-        ) : productosFiltrados.length === 0 ? (
-          <p className="p-6 text-sm text-neutral-500">No se encontraron productos.</p>
+          <p className="p-6 text-sm text-neutral-500 tarjeta">Cargando...</p>
+        ) : listaMostrada.length === 0 ? (
+          <p className="p-6 text-sm text-neutral-500 tarjeta">No se encontraron productos.</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-8">
+          <>
+            <div className="flex items-center justify-between gap-3 mb-2 px-1 text-xs text-neutral-500">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={listaMostrada.length > 0 && listaMostrada.every((p) => seleccionadosEtiqueta.has(p.id))}
+                  onChange={(e) => {
+                    if (e.target.checked) setSeleccionadosEtiqueta(new Set(listaMostrada.map((p) => p.id)))
+                    else setSeleccionadosEtiqueta(new Set())
+                  }}
+                />
+                Seleccionar todos para etiquetas
+              </label>
+              <span>Mostrando {listaVisible.length} de {listaMostrada.length}</span>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {listaVisible.map((p) => {
+                const abierta = filaAbierta === p.id
+                const idsProv = vinculos?.[p.id] || []
+                const colorStock = Number(p.stock) <= 0 ? 'text-tertiary-500' : Number(p.stock) <= Number(p.stock_minimo) ? 'text-warning-500' : 'text-success-500'
+                return (
+                  <div key={p.id} className="flex items-start gap-2.5">
                   <input
                     type="checkbox"
-                    checked={productosFiltrados.length > 0 && productosFiltrados.every((p) => seleccionadosEtiqueta.has(p.id))}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSeleccionadosEtiqueta(new Set(productosFiltrados.map((p) => p.id)))
-                      } else {
-                        setSeleccionadosEtiqueta(new Set())
-                      }
-                    }}
-                    title="Seleccionar todos"
+                    checked={seleccionadosEtiqueta.has(p.id)}
+                    onChange={() => alternarSeleccionEtiqueta(p.id)}
+                    className="shrink-0 mt-[1.65rem] w-4 h-4 accent-neutral-900"
+                    aria-label="Seleccionar para etiqueta"
                   />
-                </TableHead>
-                <TableHead>Producto</TableHead>
-                <TableHead>Categoría</TableHead>
-                <TableHead>Código</TableHead>
-                <TableHead>Compra</TableHead>
-                <TableHead>Venta</TableHead>
-                <TableHead>Stock</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {productosFiltrados.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={seleccionadosEtiqueta.has(p.id)}
-                      onChange={() => alternarSeleccionEtiqueta(p.id)}
-                    />
-                  </TableCell>
-                  <TableCell className="font-medium text-neutral-800">{p.nombre}</TableCell>
-                  <TableCell>
-                    {p.categorias?.nombre ? (
-                      <span className="text-xs bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">
-                        {p.categorias.nombre}
-                      </span>
-                    ) : (
-                      <span className="text-neutral-300 text-xs">Sin categoría</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-neutral-500">{p.codigo_barras || '—'}</TableCell>
-                  <TableCell className="text-neutral-600">Q{Number(p.precio_compra).toFixed(2)}</TableCell>
-                  <TableCell className="text-neutral-800 font-medium">Q{Number(p.precio_venta).toFixed(2)}</TableCell>
-                  <TableCell>
-                    {p.stock <= p.stock_minimo ? (
-                      <Badge className="bg-tertiary-50 text-tertiary-500 hover:bg-tertiary-50 gap-1">
-                        <AlertTriangle size={12} /> {p.stock}
-                      </Badge>
-                    ) : (
-                      <span className="text-neutral-700">{p.stock}</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
+                  <div className={`tarjeta overflow-hidden flex-1 min-w-0 ${abierta ? '!border-neutral-400' : ''}`}>
+                    <div className="flex items-center gap-3 p-2.5 sm:p-3">
                       <button
-                        onClick={() => abrirEditar(p)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-500 hover:bg-neutral-100"
+                        type="button"
+                        onClick={() => setProductoFoto(p)}
+                        title={p.imagen_url ? 'Cambiar la foto' : 'Agregar foto'}
+                        className="relative w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-[18px] overflow-hidden shrink-0 flex items-center justify-center text-base font-bold text-white"
+                        style={p.imagen_url ? { backgroundColor: '#F5F5F5' } : { backgroundColor: colorAvatar(p.id) }}
                       >
+                        {p.imagen_url ? (
+                          <img referrerPolicy="no-referrer" src={p.imagen_url} alt={p.nombre} className="w-full h-full object-cover" />
+                        ) : (
+                          <>
+                            <span className="opacity-40">{inicialDe(p.nombre)}</span>
+                            <ImagePlus size={18} className="absolute" />
+                          </>
+                        )}
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-neutral-900 leading-tight break-words">{p.nombre}</p>
+                        <p className="text-xs text-neutral-500 mt-0.5 break-words">
+                          {p.categorias?.nombre || 'Sin categoría'} · {p.codigo_barras || 'Sin código'}
+                        </p>
+                        <p className="md:hidden text-sm mt-0.5">
+                          <span className="font-bold text-neutral-900">Q{Number(p.precio_venta).toFixed(2)}</span>
+                          <span className={`ml-2 font-display font-bold ${colorStock}`}>{p.stock}</span>
+                        </p>
+                        {(!p.imagen_url || (vinculos && idsProv.length === 0)) && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {!p.imagen_url && <span className="text-[10px] font-semibold bg-warning-50 text-warning-600 rounded px-1.5 py-0.5">Sin foto</span>}
+                            {vinculos && idsProv.length === 0 && <span className="text-[10px] font-semibold bg-warning-50 text-warning-600 rounded px-1.5 py-0.5">Sin proveedor</span>}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="hidden md:flex items-center gap-6 text-right shrink-0">
+                        <div><p className="text-[10px] uppercase text-neutral-500">Compra</p><p className="text-sm text-neutral-600">Q{Number(p.precio_compra).toFixed(2)}</p></div>
+                        <div><p className="text-[10px] uppercase text-neutral-500">Venta</p><p className="text-sm font-bold text-neutral-900">Q{Number(p.precio_venta).toFixed(2)}</p></div>
+                        <div className="w-14">
+                          <p className="text-[10px] uppercase text-neutral-500">Stock</p>
+                          <p className={`font-display text-lg font-bold leading-tight ${colorStock}`}>{p.stock}</p>
+                        </div>
+                      </div>
+                      <button type="button" onClick={() => abrirEditar(p)} className="icon-btn icon-btn-soft" title="Editar producto" aria-label="Editar producto">
                         <Pencil size={15} />
                       </button>
                       <button
-                        onClick={() => eliminarProducto(p.id, p.nombre)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50"
+                        type="button"
+                        onClick={() => abrirFila(p)}
+                        className="shrink-0 h-9 px-2.5 rounded-control border border-neutral-200 text-xs font-semibold text-neutral-700 flex items-center gap-1 hover:bg-neutral-50"
                       >
-                        <Trash2 size={15} />
+                        {abierta ? <>Menos <ChevronUp size={14} /></> : <>Más <ChevronDown size={14} /></>}
                       </button>
                     </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+
+                    {abierta && (
+                      <div className="border-t border-neutral-100 bg-neutral-50/60 p-3 grid gap-3">
+                        <Campo label="Proveedores">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {idsProv.map((id) => {
+                              const prov = proveedoresDisponibles.find((x) => x.id === id)
+                              return (
+                                <span key={id} className="inline-flex items-center gap-1 bg-white border border-neutral-200 rounded-full pl-2.5 pr-1 py-0.5 text-xs text-neutral-700">
+                                  {prov?.nombre || 'Proveedor'}
+                                  <button type="button" onClick={() => quitarProveedorFila(p, id)} aria-label="Quitar proveedor" className="w-5 h-5 rounded-full flex items-center justify-center text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700">
+                                    <X size={12} />
+                                  </button>
+                                </span>
+                              )
+                            })}
+                            <Select
+                              value=""
+                              onChange={(e) => agregarProveedorFila(p, e.target.value)}
+                              className="h-8 border border-dashed px-2.5 text-xs text-neutral-600"
+                            >
+                              <option value="">+ Agregar proveedor</option>
+                              {proveedoresDisponibles.filter((x) => !idsProv.includes(x.id)).map((x) => (
+                                <option key={x.id} value={x.id}>{x.nombre}</option>
+                              ))}
+                            </Select>
+                          </div>
+                        </Campo>
+
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" variant="confirm" onClick={() => abrirEditar(p)}>
+                            <Pencil size={15} /> Editar producto
+                          </Button>
+                          <Button type="button" variant="outline" onClick={() => setProductoFoto(p)}>
+                            <Camera size={15} /> Foto
+                          </Button>
+                          <Button type="button" variant="danger" onClick={() => eliminarProducto(p.id, p.nombre)}>
+                            <Trash2 size={15} />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {listaVisible.length < listaMostrada.length && (
+              <div className="flex justify-center mt-3">
+                <button
+                  type="button"
+                  onClick={() => setLimite({ firma: firmaFiltros, n: limiteActual + LOTE_INVENTARIO })}
+                  className="h-10 px-5 rounded-control border border-neutral-300 bg-white hover:bg-neutral-50 text-sm font-semibold text-neutral-800"
+                >
+                  Ver {Math.min(LOTE_INVENTARIO, listaMostrada.length - listaVisible.length)} más
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* MODAL NUEVO / EDITAR PRODUCTO */}
-      <Dialog open={modalAbierto} onOpenChange={setModalAbierto}>
-        <DialogContent
-          className="rounded-2xl max-h-[85vh] overflow-y-auto"
-          onInteractOutside={(e) => e.preventDefault()}
-        >
-          <DialogHeader>
-            <DialogTitle>{editandoId ? 'Editar producto' : 'Nuevo producto'}</DialogTitle>
-          </DialogHeader>
+      {productoFoto && (
+        <FotoProductoModal
+          key={productoFoto.id}
+          producto={productoFoto}
+          onCerrar={() => setProductoFoto(null)}
+          onGuardada={() => cargarProductos(true)}
+        />
+      )}
 
-          {imagenApi && (
-            <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 mx-auto">
-              <img referrerPolicy="no-referrer" src={imagenApi} alt="Producto" className="w-full h-full object-cover" />
-            </div>
-          )}
-
-          <form onSubmit={guardarProducto} className="grid gap-3 mt-1">
-            <Campo label="Nombre del producto *">
-              <Input
-                value={form.nombre}
-                onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-                autoFocus
-                required
-              />
-            </Campo>
-
-            <Campo label="Código de barras">
-              <div className="flex gap-2">
-                <Input
-                  value={form.codigo_barras}
-                  onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })}
-                  onBlur={autocompletarDesdeCodigo}
-                  className="flex-1"
-                />
-                {editandoId && form.codigo_barras && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setProductosParaImprimir([{
-                        id: editandoId,
-                        nombre: form.nombre || 'Producto',
-                        codigo_barras: form.codigo_barras,
-                        precio_venta: form.precio_venta || 0,
-                      }])
-                      setModalEtiquetas(true)
-                    }}
-                    className="border-neutral-200 shrink-0"
-                    title="Imprimir etiqueta de este producto"
-                  >
-                    <ScanBarcode size={15} />
-                  </Button>
-                )}
-              </div>
-            </Campo>
-
-            <Campo label="Categoría">
-              <div className="flex gap-1.5">
-                <select
-                  value={form.categoria_id}
-                  onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}
-                  className="flex-1 border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700 h-9"
-                >
-                  <option value="">Sin categoría</option>
-                  {categorias.map((c) => (
-                    <option key={c.id} value={c.id}>{c.nombre}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setModalCategoria(true)}
-                  className="w-9 h-9 shrink-0 rounded-lg bg-neutral-100 flex items-center justify-center text-neutral-500 hover:bg-neutral-200"
-                  title="Nueva categoría"
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-            </Campo>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Campo label="Precio de compra">
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={form.precio_compra}
-                  onChange={(e) => setForm({ ...form, precio_compra: e.target.value })}
-                />
-              </Campo>
-              <Campo label="Precio de venta">
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={form.precio_venta}
-                  onChange={(e) => setForm({ ...form, precio_venta: e.target.value })}
-                />
-              </Campo>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Campo label="Stock actual">
-                <Input
-                  type="number"
-                  value={form.stock}
-                  onChange={(e) => setForm({ ...form, stock: e.target.value })}
-                />
-              </Campo>
-              <Campo label="Stock mínimo (alerta)">
-                <Input
-                  type="number"
-                  value={form.stock_minimo}
-                  onChange={(e) => setForm({ ...form, stock_minimo: e.target.value })}
-                />
-              </Campo>
-            </div>
-
-            <Campo label="Proveedores (opcional)">
-              {proveedoresDisponibles.length === 0 ? (
-                <p className="text-xs text-neutral-400">
-                  Todavía no tienes proveedores registrados — puedes crearlos desde la pantalla de Proveedores.
-                </p>
-              ) : (
-                <div className="max-h-32 overflow-y-auto border border-neutral-200 rounded-lg divide-y divide-neutral-100">
-                  {proveedoresDisponibles.map((prov) => (
-                    <label
-                      key={prov.id}
-                      className="flex items-center gap-2 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={proveedoresSeleccionados.has(prov.id)}
-                        onChange={() => alternarProveedorSeleccionado(prov.id)}
-                      />
-                      {prov.nombre}
-                    </label>
-                  ))}
-                </div>
-              )}
-            </Campo>
-
-            {editandoId && (
-              <Campo label="Combos / presentaciones (opcional)">
-                <p className="text-xs text-neutral-400 mb-2">
-                  Otras formas de vender este mismo producto (ej. "Cartón de 30") — descuentan del mismo stock.
-                </p>
-                {combos.length > 0 && (
-                  <div className="space-y-1.5 mb-2">
-                    {combos.map((c) => (
-                      <div key={c.id} className="flex items-center justify-between bg-neutral-50 rounded-lg px-3 py-2 text-sm">
-                        <span className="text-neutral-700">
-                          {c.nombre} — {c.cantidad_base} unid. — Q{Number(c.precio).toFixed(2)}
-                          {c.codigo_barras && (
-                            <span className="text-neutral-400 font-mono text-xs ml-2">· {c.codigo_barras}</span>
-                          )}
-                        </span>
-                        <button type="button" onClick={() => eliminarCombo(c.id)} className="text-tertiary-500 hover:text-tertiary-600">
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="grid grid-cols-3 gap-2">
-                  <Input
-                    placeholder="Nombre (ej. Cartón de 30)"
-                    value={nuevoComboNombre}
-                    onChange={(e) => setNuevoComboNombre(e.target.value)}
-                    className="col-span-3 sm:col-span-1"
-                  />
-                  <Input
-                    type="number"
-                    placeholder="Cant. base"
-                    value={nuevoComboCantidad}
-                    onChange={(e) => setNuevoComboCantidad(e.target.value)}
-                  />
-                  <Input
-                    type="number"
-                    step="0.01"
-                    placeholder="Precio Q"
-                    value={nuevoComboPrecio}
-                    onChange={(e) => setNuevoComboPrecio(e.target.value)}
-                  />
-                  <Input
-                    placeholder="Código de barras del paquete (opcional)"
-                    value={nuevoComboCodigoBarras}
-                    onChange={(e) => setNuevoComboCodigoBarras(e.target.value)}
-                    className="col-span-3"
-                  />
-                </div>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Si el paquete trae su propio código de barras (distinto al del producto individual), ponlo aquí: al escanearlo en Ventas se va a agregar este combo directamente.
-                </p>
-                <Button type="button" onClick={agregarCombo} variant="outline" size="sm" className="w-full mt-2">
-                  <Plus size={14} className="mr-1" /> Agregar combo
-                </Button>
-              </Campo>
-            )}
-
-            <DialogFooter className="mt-2 flex-col sm:flex-col gap-2">
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
-                {guardando ? 'Guardando...' : editandoId ? 'Guardar cambios' : 'Crear producto'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setModalAbierto(false)}
-                className="w-full"
-              >
-                Cancelar
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* MODAL ÚNICO NUEVO / EDITAR PRODUCTO */}
+      {modalProducto && (
+        <ProductoModal
+          key={modalProducto.k}
+          producto={modalProducto.producto}
+          inicial={modalProducto.inicial}
+          onCerrar={() => setModalProducto(null)}
+          onGuardado={() => leerVinculosProveedor().then((m) => setVinculos(m || {}))}
+        />
+      )}
 
       {/* MODAL CATEGORÍAS CON IA */}
       <ModalSugerenciasCategoriasIA
@@ -1022,7 +779,7 @@ export default function Inventario() {
 
       {/* MODAL CÁMARA */}
       <Dialog open={modalCamara} onOpenChange={setModalCamara}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Escanear con cámara</DialogTitle></DialogHeader>
           <EscanerCamara
             activo={modalCamara}
@@ -1031,68 +788,30 @@ export default function Inventario() {
         </DialogContent>
       </Dialog>
 
-      {/* MODAL ESCANEAR PRODUCTO */}
-      <Dialog open={modalEscaneo} onOpenChange={(open) => { setModalEscaneo(open); if (!open) setMostrarFormEscaneo(false) }}>
-        <DialogContent className="rounded-2xl">
+      {/* MODAL ESCANEAR PRODUCTO (pide el código; luego abre el modal único con los datos) */}
+      <Dialog open={modalEscaneo} onOpenChange={setModalEscaneo}>
+        <DialogContent size="sm">
           <DialogHeader><DialogTitle>Escanear producto</DialogTitle></DialogHeader>
-
-          {!mostrarFormEscaneo ? (
-            <div className="grid gap-3 mt-2">
-              <Input
-                placeholder="Código de barras"
-                value={codigoEscaneado}
-                onChange={(e) => setCodigoEscaneado(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && buscarCodigoEscaneado()}
-                autoFocus
-              />
-              <Button onClick={buscarCodigoEscaneado} disabled={buscandoApi} className="bg-neutral-900 hover:bg-neutral-800">
-                {buscandoApi ? (
-                  <span className="flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Buscando...</span>
-                ) : 'Buscar'}
-              </Button>
-            </div>
-          ) : (
-            <form onSubmit={(e) => { guardarProducto(e); setModalEscaneo(false) }} className="grid gap-3 mt-2">
-              {imagenApi && (
-                <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 mx-auto">
-                  <img referrerPolicy="no-referrer" src={imagenApi} alt="Producto" className="w-full h-full object-cover" />
-                </div>
-              )}
-              <Campo label="Nombre del producto *">
-                <Input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} required />
-              </Campo>
-              <Campo label="Código de barras">
-                <Input value={form.codigo_barras} onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })} />
-              </Campo>
-              <div className="grid grid-cols-2 gap-3">
-                <Campo label="Precio de compra">
-                  <Input type="number" step="0.01" value={form.precio_compra} onChange={(e) => setForm({ ...form, precio_compra: e.target.value })} />
-                </Campo>
-                <Campo label="Precio de venta">
-                  <Input type="number" step="0.01" value={form.precio_venta} onChange={(e) => setForm({ ...form, precio_venta: e.target.value })} />
-                </Campo>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Campo label="Stock inicial">
-                  <Input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
-                </Campo>
-                <Campo label="Stock mínimo">
-                  <Input type="number" value={form.stock_minimo} onChange={(e) => setForm({ ...form, stock_minimo: e.target.value })} />
-                </Campo>
-              </div>
-              <DialogFooter>
-                <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
-                  {guardando ? 'Guardando...' : 'Crear producto'}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
+          <div className="grid gap-3 mt-2">
+            <Input
+              placeholder="Código de barras"
+              value={codigoEscaneado}
+              onChange={(e) => setCodigoEscaneado(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && buscarCodigoEscaneado()}
+              autoFocus
+            />
+            <Button onClick={() => buscarCodigoEscaneado()} disabled={buscandoApi}>
+              {buscandoApi ? (
+                <span className="flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Buscando...</span>
+              ) : 'Buscar'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
       {/* MODAL ACTUALIZAR CON OPEN FOOD FACTS */}
       <Dialog open={modalActualizarOFF} onOpenChange={(open) => !actualizandoOFF && setModalActualizarOFF(open)}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Actualizar con Open Food Facts</DialogTitle></DialogHeader>
 
           {!actualizandoOFF && !resultadoOFF && (
@@ -1100,7 +819,7 @@ export default function Inventario() {
               <p className="text-sm text-neutral-500">
                 Revisa todos tus productos que ya tienen código de barras y les busca la imagen que les falte.
               </p>
-              <label className="flex items-center gap-2 text-sm text-neutral-700 bg-neutral-50 rounded-xl px-3 py-2">
+              <label className="flex items-center gap-2 text-sm text-neutral-700 mosaico px-3 py-2">
                 <input
                   type="checkbox"
                   checked={actualizarTambienNombres}
@@ -1108,7 +827,7 @@ export default function Inventario() {
                 />
                 También actualizar nombres (no solo imágenes)
               </label>
-              <Button onClick={actualizarProductosDesdeOFF} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button onClick={actualizarProductosDesdeOFF}>
                 Empezar
               </Button>
             </div>
@@ -1134,7 +853,7 @@ export default function Inventario() {
                 Listo — <span className="font-semibold text-primary-600">{resultadoOFF.actualizados}</span> actualizados,{' '}
                 {resultadoOFF.sinCambios} sin cambios, {resultadoOFF.noEncontrados} no encontrados.
               </p>
-              <Button onClick={() => setModalActualizarOFF(false)} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button onClick={() => setModalActualizarOFF(false)}>
                 Cerrar
               </Button>
             </div>
@@ -1144,7 +863,7 @@ export default function Inventario() {
 
       {/* MODAL IMPORTAR EXCEL */}
       <Dialog open={modalImportar} onOpenChange={(open) => !open && cerrarModalImportar()}>
-        <DialogContent className="rounded-2xl max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent size="lg">
           <DialogHeader><DialogTitle>Importar productos desde Excel</DialogTitle></DialogHeader>
 
           {!filasImportadas && (
@@ -1152,7 +871,7 @@ export default function Inventario() {
               <p className="text-sm text-neutral-500">
                 Columnas esperadas: Código de barras, Nombre, Precio de compra, Precio de venta, Stock, Stock mínimo.
               </p>
-              <label className="flex items-center justify-center gap-2 text-sm text-neutral-500 border-2 border-dashed border-neutral-300 rounded-xl px-4 py-8 cursor-pointer hover:border-primary-300">
+              <label className="flex items-center justify-center gap-2 text-sm text-neutral-500 border-2 border-dashed border-neutral-300 rounded-card px-4 py-8 cursor-pointer hover:border-primary-300">
                 <Upload size={18} />
                 Selecciona el archivo .xlsx
                 <input type="file" accept=".xlsx,.xls" className="hidden" onChange={analizarArchivoImportado} />
@@ -1174,10 +893,10 @@ export default function Inventario() {
                 </span>
               </div>
 
-              <div className="max-h-72 overflow-y-auto border border-neutral-200 rounded-xl">
+              <div className="max-h-72 overflow-y-auto border border-neutral-200 rounded-card">
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 bg-neutral-50">
-                    <tr className="text-left text-neutral-400">
+                    <tr className="text-left text-neutral-500">
                       <th className="p-2 w-8"></th>
                       <th className="p-2">Código</th>
                       <th className="p-2">Nombre</th>
@@ -1212,7 +931,7 @@ export default function Inventario() {
                 </table>
               </div>
 
-              <Button onClick={confirmarImportacion} disabled={importando} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button onClick={confirmarImportacion} disabled={importando}>
                 {importando ? 'Importando...' : `Confirmar importación (${filasImportadas.filter((f) => f.incluir).length})`}
               </Button>
             </div>
@@ -1230,35 +949,11 @@ export default function Inventario() {
                   <> — <span className="font-semibold text-tertiary-500">{resultadoImportar.fallidos}</span> fila(s) con error (el detalle salió en el aviso rojo)</>
                 )}
               </p>
-              <Button onClick={cerrarModalImportar} className="bg-neutral-900 hover:bg-neutral-800">
+              <Button onClick={cerrarModalImportar}>
                 Cerrar
               </Button>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL NUEVA CATEGORÍA */}
-      <Dialog open={modalCategoria} onOpenChange={setModalCategoria}>
-        <DialogContent className="rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>Nueva categoría</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={crearCategoria} className="grid gap-3 mt-2">
-            <Campo label="Nombre de la categoría">
-              <Input
-                value={nuevaCategoria}
-                onChange={(e) => setNuevaCategoria(e.target.value)}
-                placeholder="Ej. Higiene personal"
-                autoFocus
-              />
-            </Campo>
-            <DialogFooter className="mt-1">
-              <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
-                Crear categoría
-              </Button>
-            </DialogFooter>
-          </form>
         </DialogContent>
       </Dialog>
     </div>

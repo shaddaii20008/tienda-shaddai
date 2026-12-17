@@ -157,14 +157,14 @@ export default function AperturaCajaDiaria() {
         <button
           onClick={() => (necesitaCierre && !necesitaApertura ? (window.location.href = '/caja') : setModalAbierto(true))}
           title={necesitaCierre && !necesitaApertura ? 'Cerrar caja' : 'Abrir caja'}
-          className="w-9 h-9 rounded-md flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50 shrink-0"
+          className="w-9 h-9 rounded-control flex items-center justify-center text-tertiary-500 hover:bg-tertiary-50 shrink-0"
         >
           <AlertTriangle size={18} />
         </button>
       )}
 
       <Dialog open={modalAbierto} onOpenChange={(open) => { if (!open) omitirPorAhora(); else setModalAbierto(true) }}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader><DialogTitle>Abrir caja de hoy</DialogTitle></DialogHeader>
           <p className="text-sm text-neutral-500 -mt-2">
             Cuenta el efectivo físico de cada caja y anótalo aquí para empezar el día.
@@ -179,10 +179,10 @@ export default function AperturaCajaDiaria() {
               <Input type="number" step="0.01" value={montoAzul} onChange={(e) => setMontoAzul(e.target.value)} required />
             </div>
             <DialogFooter className="flex flex-col gap-2">
-              <Button type="submit" disabled={guardando} className="w-full bg-neutral-900 hover:bg-neutral-800">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Abriendo...' : 'Abrir cajas de hoy'}
               </Button>
-              <button type="button" onClick={omitirPorAhora} className="text-xs text-neutral-400 hover:text-neutral-600 text-center">
+              <button type="button" onClick={omitirPorAhora} className="text-xs text-neutral-500 hover:text-neutral-600 text-center">
                 Omitir por ahora (tengo una venta urgente)
               </button>
             </DialogFooter>

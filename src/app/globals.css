@@ -4,29 +4,30 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.875rem;
+  --radius: 1.25rem;
 
-  --background: #F7F8FA;
-  --foreground: #14181E;
+  /* AURA GLASS: fondo gris claro, tarjetas de vidrio, texto casi negro */
+  --background: #F5F6F8;
+  --foreground: #18181B;
   --card: #FFFFFF;
-  --card-foreground: #14181E;
+  --card-foreground: #18181B;
   --popover: #FFFFFF;
-  --popover-foreground: #14181E;
+  --popover-foreground: #18181B;
 
-  --primary: #A8E63D;
-  --primary-foreground: #202020;
-  --secondary: #CCF0F5;
-  --secondary-foreground: #14181E;
-  --muted: #EEF0F3;
-  --muted-foreground: #647488;
-  --accent: #F3FAE3;
-  --accent-foreground: #33500F;
-  --destructive: #D9553D;
+  --primary: #18181B;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E4E8EE;
+  --secondary-foreground: #18181B;
+  --muted: #ECEEF2;
+  --muted-foreground: #52525B;
+  --accent: #F4F4F5;
+  --accent-foreground: #18181B;
+  --destructive: #BE123C;
   --destructive-foreground: #FFFFFF;
 
-  --border: #DDE1E6;
-  --input: #DDE1E6;
-  --ring: #A8E63D;
+  --border: rgba(24, 24, 27, 0.10);
+  --input: rgba(24, 24, 27, 0.12);
+  --ring: #18181B;
 }
 
 @theme inline {
@@ -57,73 +58,173 @@
   --radius-2xl: calc(var(--radius) + 12px);
 }
 
-/* ===== Escala completa de la paleta (sin cambios de color) ===== */
+/* ===== Escala de la paleta (Aura Glass) ===== */
 @theme {
-  --font-sans: 'Inter Tight', sans-serif;
-  --font-display: 'Space Grotesk', sans-serif;
+  --font-sans: var(--font-work), 'Work Sans', system-ui, sans-serif;
+  --font-display: var(--font-space), 'Space Grotesk', system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), 'JetBrains Mono', ui-monospace, monospace;
 
-  --color-primary-50: #F3FAE3;
-  --color-primary-100: #E5F5C4;
-  --color-primary-200: #D0ED97;
-  --color-primary-300: #BAE566;
-  --color-primary-400: #A8E63D;
-  --color-primary-500: #96D62A;
-  --color-primary-600: #7AB821;
-  --color-primary-700: #5E8F1A;
-  --color-primary-800: #476B14;
-  --color-primary-900: #33500F;
+  /* "Primario" ahora es tinta (negro/gris): activos, botones y enlaces. Los acentos de color viven en éxito/peligro/aviso. */
+  --color-primary-50: #F4F5F7;
+  --color-primary-100: #E9EBEF;
+  --color-primary-200: #D6D9DF;
+  --color-primary-300: #B4B8C1;
+  --color-primary-400: #18181B;
+  --color-primary-500: #27272A;
+  --color-primary-600: #3F3F46;
+  --color-primary-700: #27272A;
+  --color-primary-800: #18181B;
+  --color-primary-900: #09090B;
 
-  --color-secondary-50: #F5FCFD;
-  --color-secondary-100: #E4F8FA;
-  --color-secondary-200: #CCF0F5;
-  --color-secondary-300: #A8E4EC;
-  --color-secondary-400: #7DD3DF;
+  /* Secundario: gris azulado (información, "crédito") */
+  --color-secondary-50: #F4F6F9;
+  --color-secondary-100: #E4E8EE;
+  --color-secondary-200: #D5DBE4;
+  --color-secondary-300: #B7C0CE;
+  --color-secondary-400: #7F8BA0;
 
-  --color-tertiary-50: #FDF0EE;
-  --color-tertiary-100: #FAD9D3;
-  --color-tertiary-200: #F3B3A8;
-  --color-tertiary-300: #EC8C7C;
-  --color-tertiary-400: #E5735D;
-  --color-tertiary-500: #D9553D;
-  --color-tertiary-600: #B84431;
+  /* Terciario = peligro / error (rosa-granate) */
+  --color-tertiary-50: #FFF1F2;
+  --color-tertiary-100: #FFE4E6;
+  --color-tertiary-200: #FECDD3;
+  --color-tertiary-300: #FDA4AF;
+  --color-tertiary-400: #E11D48;
+  --color-tertiary-500: #BE123C;
+  --color-tertiary-600: #881337;
 
-  --color-neutral-50: #FAFAFA;
-  --color-neutral-100: #F0F0F0;
-  --color-neutral-200: #D4D4D4;
-  --color-neutral-300: #B8B8B8;
-  --color-neutral-400: #9C9C9C;
-  --color-neutral-500: #6B6B6B;
-  --color-neutral-600: #525252;
-  --color-neutral-700: #3D3D3D;
-  --color-neutral-800: #2B2B2B;
-  --color-neutral-900: #202020;
+  --color-success-50: #DCFCE7;
+  --color-success-100: #BBF7D0;
+  --color-success-500: #15803D;
+  --color-success-600: #14532D;
 
-  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 1px 3px 0 rgb(0 0 0 / 0.06);
+  --color-warning-50: #FEF3C7;
+  --color-warning-100: #FDE68A;
+  --color-warning-400: #FACC15;
+  --color-warning-500: #B45309;
+  --color-warning-600: #78350F;
+
+  --color-neutral-50: #FAFAFB;
+  --color-neutral-100: #F4F4F6;
+  --color-neutral-200: #E7E7EB;
+  --color-neutral-300: #D4D4DA;
+  --color-neutral-400: #A1A1AA;
+  --color-neutral-500: #71717A;
+  --color-neutral-600: #52525B;
+  --color-neutral-700: #3F3F46;
+  --color-neutral-800: #27272A;
+  --color-neutral-900: #18181B;
+
+  /* Radios: contenedores 24px, controles 14px (botones 16px) */
+  --radius-card: 24px;
+  --radius-control: 14px;
+
+  /* Sin sombras duras: solo un brillo muy suave; las ventanas flotantes llevan algo más */
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.9) inset;
+  --shadow-pop: 0 24px 60px rgb(24 24 27 / 0.16), 0 2px 10px rgb(24 24 27 / 0.06);
 }
 
 @layer base {
   html {
-    font-size: 18px; /* base más grande — escala todo el texto de la app de forma proporcional */
+    font-size: 17px;
   }
   * {
     @apply border-border outline-ring/50;
   }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    /* Fondo con leve textura de degradado, sutil, para que el glass tenga algo detrás */
-    background-color: #FAFAFA;
+    min-height: 100vh;
+    background-color: #F5F6F8;
+    /* Fondo gris claro con un aura muy suave (lila, durazno, menta) para que el vidrio tenga algo que difuminar */
+    background-image:
+      radial-gradient(60rem 40rem at 8% -10%, rgba(167, 139, 250, 0.16), transparent 60%),
+      radial-gradient(50rem 36rem at 100% 0%, rgba(253, 186, 116, 0.16), transparent 60%),
+      radial-gradient(56rem 40rem at 70% 110%, rgba(110, 231, 183, 0.16), transparent 60%),
+      linear-gradient(135deg, #F6F7F9 0%, #ECEEF2 60%, #E4E8EE 100%);
+    background-attachment: fixed;
   }
+  /* Iconos: línea fina como en la guía */
+  svg.lucide { stroke-width: 1.75; }
+  /* Cifras tabulares */
+  .tabular { font-variant-numeric: tabular-nums; }
 }
 
-/* ===== UTILIDADES ESTILO iOS ===== */
+/* ===== COMPONENTES DEL SISTEMA DE DISEÑO (se usan igual en todas las pantallas) ===== */
+@layer components {
+  /* VIDRIO: la superficie base de tarjetas y contenedores */
+  .tarjeta {
+    background: rgba(255, 255, 255, 0.60);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: var(--radius-card);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 24px rgba(24, 24, 27, 0.035);
+  }
+  .tarjeta-fuerte {
+    background: rgba(255, 255, 255, 0.82);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: var(--radius-card);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 10px 30px rgba(24, 24, 27, 0.05);
+  }
+  /* Mosaico interior (fila o caja dentro de una tarjeta) */
+  .mosaico {
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 18px;
+  }
+
+  /* Botón de solo icono (editar, eliminar, cámara...): círculo de vidrio */
+  .icon-btn {
+    @apply w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-neutral-600 transition-colors duration-150;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+  }
+  .icon-btn:hover { @apply bg-white text-neutral-900; }
+  .icon-btn-danger { @apply text-tertiary-500; background: rgba(255, 228, 230, 0.8); border-color: rgba(255, 255, 255, 0.8); }
+  .icon-btn-danger:hover { @apply bg-tertiary-100 text-tertiary-600; }
+  .icon-btn-accent { @apply text-neutral-900; }
+  .icon-btn-soft { background: rgba(255, 255, 255, 0.55); }
+
+  /* Pestañas y filtros en píldora: .chip + .chip-on (activo) o .chip-off (inactivo) */
+  .chip {
+    @apply inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full border text-sm font-semibold whitespace-nowrap transition-colors duration-150;
+    font-family: var(--font-display);
+  }
+  .chip-on { @apply bg-neutral-900 text-white border-neutral-900; }
+  .chip-dark { @apply bg-neutral-900 text-white border-neutral-900; }
+  .chip-danger { @apply bg-tertiary-100 text-tertiary-600 border-white/80 hover:bg-tertiary-200; }
+  .chip-off {
+    @apply text-neutral-600 hover:text-neutral-900;
+    background: rgba(255, 255, 255, 0.62);
+    border-color: rgba(255, 255, 255, 0.9);
+  }
+  .chip-off:hover { background: rgba(255, 255, 255, 0.95); }
+
+  /* Etiqueta de estado en píldora */
+  .pildora { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; font-family: var(--font-display); }
+
+  /* Título de página: título grande + subtítulo, acciones a la derecha */
+  .titulo-pagina { font-family: var(--font-display); @apply text-[1.65rem] leading-tight font-bold text-neutral-900 tracking-tight; }
+  .subtitulo-pagina { @apply text-sm text-neutral-600 mt-0.5; }
+  .etiqueta-seccion { @apply text-[11px] font-semibold uppercase tracking-wider text-neutral-500; font-family: var(--font-display); }
+  .cifra { font-family: var(--font-display); @apply font-bold text-neutral-900 tabular-nums tracking-tight; }
+  .codigo { font-family: var(--font-mono); @apply text-[12.5px] text-neutral-600; }
+}
+
+/* ===== UTILIDADES ESTILO iOS (solo las usa el menú lateral) ===== */
 @layer utilities {
   .glass {
-    background: rgba(255, 255, 255, 0.68);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.60);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
   }
 
   .glass-strong {
@@ -134,16 +235,21 @@
   }
 
   .gradient-primary {
-    background: linear-gradient(135deg, #BAE566 0%, #A8E63D 55%, #96D62A 100%);
-    color: #202020;
+    background: linear-gradient(135deg, #18181B 0%, #27272A 100%);
+    color: #FFFFFF;
   }
 
   .gradient-primary-soft {
-    background: linear-gradient(135deg, #F3FAE3 0%, #E5F5C4 100%);
+    background: linear-gradient(135deg, #F4F5F7 0%, #E9EBEF 100%);
+  }
+
+  /* Aura: degradado pastel lila -> durazno -> menta (gráficas y destacados) */
+  .aura {
+    background: linear-gradient(135deg, rgba(167, 139, 250, 0.28), rgba(253, 186, 116, 0.26) 55%, rgba(110, 231, 183, 0.24));
   }
 
   .shadow-ios {
-    box-shadow: 0 8px 30px rgba(20, 24, 30, 0.08), 0 2px 8px rgba(20, 24, 30, 0.04);
+    box-shadow: 0 6px 24px rgba(24, 24, 27, 0.045);
   }
 
   .shadow-ios-lg {
@@ -183,4 +289,37 @@
   .etiqueta-imprimir {
     page-break-inside: avoid;
   }
+}
+
+
+/* ===== Celular: botones y filtros en 2 columnas, el que queda solo ocupa toda la fila ===== */
+@media (max-width: 767px) {
+  .grid-movil {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+    overflow: visible !important;
+    flex-wrap: unset !important;
+  }
+  .grid-movil > * {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    justify-content: center;
+  }
+  .grid-movil > a { display: block; }
+  .grid-movil > a > button { width: 100%; }
+  .grid-movil > .ancho-total,
+  .grid-movil > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* Encabezado de página: título arriba, botones debajo a todo el ancho */
+  .cab-movil {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .cab-movil > button,
+  .cab-movil > a { width: 100%; display: flex; justify-content: center; }
+  .cab-movil > a > button { width: 100%; }
 }

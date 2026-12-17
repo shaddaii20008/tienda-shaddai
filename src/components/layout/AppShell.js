@@ -6,10 +6,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import Sidebar from './Sidebar'
 import MobileSidebar from './MobileSidebar'
+import BarraMovil from './BarraMovil'
 import dynamic from 'next/dynamic'
 const AsistenteIA = dynamic(() => import('@/components/AsistenteIA'), { ssr: false })
 import BusquedaGlobal from '@/components/BusquedaGlobal'
-import { Sparkles, Menu } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 
 export default function AppShell({ children }) {
   const [sesion, setSesion] = useState(null)
@@ -50,6 +51,36 @@ export default function AppShell({ children }) {
     cargarNombre()
   }, [])
 
+  // FOCO SIEMPRE EN BUSCAR / ESCANEAR (solo con ratón y teclado; en celular no, para no sacar el teclado de pantalla).
+  // El campo principal de cada página se marca con data-buscar. El cursor vuelve ahí al entrar a la página,
+  // al cerrar una ventana, al tocar un botón, y cualquier letra o número que llegue (el lector de códigos)
+  // cae dentro del campo aunque el cursor no estuviera ahí.
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: fine)').matches) return
+    const hayVentana = () => !!document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
+    const enCampo = (el) => !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)
+    const campo = () => document.querySelector('[data-buscar]')
+    function enfocar() {
+      if (hayVentana() || enCampo(document.activeElement)) return
+      campo()?.focus({ preventScroll: true })
+    }
+    const alEntrar = setTimeout(enfocar, 500)
+    const alSoltar = () => setTimeout(enfocar, 150)
+    const alTecla = (e) => {
+      if (e.key === 'Escape') return setTimeout(enfocar, 200)
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.key === ' ') return
+      if (hayVentana() || enCampo(document.activeElement)) return
+      campo()?.focus({ preventScroll: true }) // la tecla que se está pulsando cae ya dentro del campo
+    }
+    document.addEventListener('pointerup', alSoltar)
+    document.addEventListener('keydown', alTecla)
+    return () => {
+      clearTimeout(alEntrar)
+      document.removeEventListener('pointerup', alSoltar)
+      document.removeEventListener('keydown', alTecla)
+    }
+  }, [pathname])
+
   // Atajo de teclado Ctrl+K (o Cmd+K en Mac) para abrir el buscador general
   useEffect(() => {
     function manejarTecla(e) {
@@ -68,7 +99,7 @@ export default function AppShell({ children }) {
 
   if (cargando) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-500 text-sm">
+      <div className="min-h-screen flex items-center justify-center text-neutral-500 text-sm">
         Cargando...
       </div>
     )
@@ -76,7 +107,7 @@ export default function AppShell({ children }) {
 
   if (!sesion) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-500 text-sm">
+      <div className="min-h-screen flex items-center justify-center text-neutral-500 text-sm">
         Redirigiendo al login...
       </div>
     )
@@ -92,16 +123,8 @@ export default function AppShell({ children }) {
       <AsistenteIA isOpen={asistenteAbierto} onClose={() => setAsistenteAbierto(false)} />
       <BusquedaGlobal open={busquedaAbierta} onOpenChange={setBusquedaAbierta} />
 
-      {/* Botón flotante para abrir el menú — solo en celular, ya que ahí no hay barra superior */}
-      <motion.button
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        whileTap={{ scale: 0.9 }}
-        onClick={() => setMenuAbierto(true)}
-        className="md:hidden fixed top-4 left-4 z-30 w-11 h-11 rounded-md glass-strong shadow-ios-lg flex items-center justify-center text-neutral-700"
-      >
-        <Menu size={20} />
-      </motion.button>
+      {/* Celular: barra superior + barra inferior de iconos (en computadora no se ven) */}
+      <BarraMovil userName={userName} onMenu={() => setMenuAbierto(true)} onAsistente={() => setAsistenteAbierto(true)} />
 
       {!asistenteAbierto && (
         <motion.button
@@ -109,7 +132,7 @@ export default function AppShell({ children }) {
           animate={{ scale: 1 }}
           whileTap={{ scale: 0.9 }}
           onClick={() => setAsistenteAbierto(true)}
-          className="fixed bottom-5 right-5 z-30 w-14 h-14 rounded-md gradient-primary shadow-ios-lg flex items-center justify-center"
+          className="hidden md:flex fixed bottom-5 right-5 z-30 w-14 h-14 rounded-full gradient-primary shadow-ios-lg items-center justify-center"
         >
           <Sparkles size={22} className="text-white" />
         </motion.button>
@@ -123,7 +146,7 @@ export default function AppShell({ children }) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="flex-1 p-4 md:p-6 pt-20 md:pt-6"
+            className="flex-1 p-4 md:p-6 pt-[4.75rem] pb-28 md:pt-6 md:pb-6"
           >
             {children}
           </motion.main>

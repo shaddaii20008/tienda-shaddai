@@ -11,8 +11,10 @@ import {
 } from '@/components/ui/dialog'
 import { ICONOS_CATEGORIA, COLORES_CATEGORIA, IconoCategoria } from '@/lib/categoriaIconos'
 import ModalSugerenciasCategoriasIA from '@/components/ModalSugerenciasCategoriasIA'
+import { useConfirmar } from '@/components/ConfirmDialog'
 
 export default function Categorias() {
+  const confirmarAccion = useConfirmar()
   const [categorias, setCategorias] = useState([])
   const [cargando, setCargando] = useState(true)
 
@@ -85,7 +87,7 @@ export default function Categorias() {
   }
 
   async function eliminar(cat) {
-    const confirmar = window.confirm(`¿Enviar "${cat.nombre}" a la papelera? Los productos que la tengan quedarán sin categoría. Puedes restaurarla después desde Papelera.`)
+    const confirmar = await confirmarAccion(`¿Enviar "${cat.nombre}" a la papelera? Los productos que la tengan quedarán sin categoría. Puedes restaurarla después desde Papelera.`)
     if (!confirmar) return
 
     const { error } = await supabase.from('categorias').update({ eliminado_en: new Date().toISOString() }).eq('id', cat.id)
@@ -101,16 +103,16 @@ export default function Categorias() {
     <div className="w-full">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Categorías</h1>
-          <p className="text-sm text-neutral-500 mt-1">
+          <h1 className="titulo-pagina">Categorías</h1>
+          <p className="subtitulo-pagina">
             {categorias.length} categoría{categorias.length !== 1 ? 's' : ''} · las fijadas aparecen siempre como acceso rápido en Ventas
           </p>
         </div>
         <div className="flex gap-2">
-          <Button onClick={abrirPedirIA} variant="outline" className="border-neutral-200">
+          <Button onClick={abrirPedirIA} variant="outline">
             <Sparkles size={16} className="mr-1.5 text-primary-600" /> Asignar con IA
           </Button>
-          <Button onClick={abrirNueva} className="bg-neutral-900 hover:bg-neutral-800">
+          <Button onClick={abrirNueva}>
             <Plus size={16} className="mr-1" /> Nueva categoría
           </Button>
         </div>
@@ -119,20 +121,20 @@ export default function Categorias() {
       {cargando ? (
         <p className="text-sm text-neutral-500">Cargando...</p>
       ) : categorias.length === 0 ? (
-        <p className="text-sm text-neutral-500 bg-white rounded-2xl border border-neutral-200 p-6">
+        <p className="text-sm text-neutral-500 tarjeta p-6">
           No tienes categorías todavía.
         </p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {categorias.map((cat) => (
-            <div key={cat.id} className="bg-white rounded-2xl border border-neutral-200 p-4 relative">
+            <div key={cat.id} className="tarjeta p-4 relative">
               {cat.fijada && (
                 <span className="absolute top-2.5 right-2.5 text-primary-600" title="Fijada">
                   <Star size={15} fill="currentColor" />
                 </span>
               )}
               <div
-                className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
+                className="w-14 h-14 rounded-control flex items-center justify-center mb-3"
                 style={{ backgroundColor: `${cat.color || '#A8E63D'}20` }}
               >
                 <IconoCategoria nombre={cat.icono} size={26} className="shrink-0" style={{ color: cat.color || '#A8E63D' }} />
@@ -141,13 +143,13 @@ export default function Categorias() {
               <div className="flex gap-1.5">
                 <button
                   onClick={() => abrirEditar(cat)}
-                  className="flex-1 flex items-center justify-center gap-1 text-xs text-neutral-600 bg-neutral-50 hover:bg-neutral-100 rounded-lg py-1.5"
+                  className="flex-1 flex items-center justify-center gap-1 text-xs text-neutral-600 bg-neutral-50 hover:bg-neutral-100 rounded-control py-1.5"
                 >
                   <Pencil size={12} /> Editar
                 </button>
                 <button
                   onClick={() => eliminar(cat)}
-                  className="w-8 flex items-center justify-center text-tertiary-500 bg-tertiary-50 hover:bg-tertiary-100 rounded-lg py-1.5"
+                  className="w-8 flex items-center justify-center text-tertiary-500 bg-tertiary-50 hover:bg-tertiary-100 rounded-control py-1.5"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -159,14 +161,14 @@ export default function Categorias() {
 
       {/* MODAL: NUEVA / EDITAR CATEGORÍA */}
       <Dialog open={modalAbierto} onOpenChange={setModalAbierto}>
-        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{editandoId ? 'Editar categoría' : 'Nueva categoría'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={guardar} className="grid gap-4 mt-2">
             <div className="flex justify-center">
               <div
-                className="w-16 h-16 rounded-2xl flex items-center justify-center"
+                className="w-16 h-16 rounded-card flex items-center justify-center"
                 style={{ backgroundColor: `${colorSeleccionado}20` }}
               >
                 <IconoCategoria nombre={iconoSeleccionado} size={30} style={{ color: colorSeleccionado }} />
@@ -200,7 +202,7 @@ export default function Categorias() {
                     key={nombreIcono}
                     type="button"
                     onClick={() => setIconoSeleccionado(nombreIcono)}
-                    className={`aspect-square rounded-xl flex items-center justify-center transition-colors ${
+                    className={`aspect-square rounded-card flex items-center justify-center transition-colors ${
                       iconoSeleccionado === nombreIcono ? 'bg-neutral-900 text-white' : 'bg-neutral-50 text-neutral-500 hover:bg-neutral-100'
                     }`}
                   >
@@ -210,13 +212,13 @@ export default function Categorias() {
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 text-sm text-neutral-600 bg-neutral-50 rounded-xl px-3.5 py-2.5 cursor-pointer">
+            <label className="flex items-center gap-2.5 text-sm text-neutral-600 mosaico px-3.5 py-2.5 cursor-pointer">
               <input type="checkbox" checked={fijada} onChange={(e) => setFijada(e.target.checked)} />
               Fijar esta categoría (aparece siempre como acceso rápido en Ventas)
             </label>
 
             <DialogFooter className="mt-1">
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : 'Guardar categoría'}
               </Button>
             </DialogFooter>

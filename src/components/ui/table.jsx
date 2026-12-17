@@ -19,7 +19,7 @@ function TableHeader({ className, ...props }) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b border-neutral-100", className)}
+      className={cn("[&_tr]:border-b border-white/70", className)}
       {...props}
     />
   )
@@ -50,7 +50,7 @@ function TableRow({ className, ...props }) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-neutral-100 transition-colors hover:bg-neutral-50/60 data-[state=selected]:bg-neutral-100",
+        "border-b border-white/70 transition-colors hover:bg-white/50 data-[state=selected]:bg-white/70",
         className
       )}
       {...props}
@@ -63,7 +63,7 @@ function TableHead({ className, ...props }) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-14 px-6 text-left align-middle font-semibold text-neutral-500 text-xs uppercase tracking-wide whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "h-12 px-6 text-left align-middle font-display font-semibold text-neutral-500 text-[11px] uppercase tracking-wider whitespace-nowrap [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

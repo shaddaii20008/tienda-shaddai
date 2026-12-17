@@ -88,7 +88,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
 
   return (
     <aside
-      className={`hidden md:flex md:flex-col shrink-0 h-[calc(100vh-24px)] sticky top-3 my-3 ml-3 glass rounded-3xl shadow-ios px-3 py-4 transition-all duration-300 relative z-30 ${
+      className={`hidden md:flex md:flex-col shrink-0 h-[calc(100vh-24px)] sticky top-3 my-3 ml-3 tarjeta-fuerte !rounded-[28px] px-3 py-4 transition-all duration-300 relative z-30 ${
         colapsado ? 'w-20' : 'w-72'
       }`}
     >
@@ -105,7 +105,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
 
       <button
         onClick={alternarColapsado}
-        className="absolute -right-3 top-16 w-6 h-6 rounded-md bg-white border border-neutral-200 flex items-center justify-center text-neutral-400 hover:text-neutral-700 hover:bg-neutral-50 shadow-md z-10"
+        className="absolute -right-3 top-16 w-7 h-7 rounded-full bg-white border border-neutral-200 flex items-center justify-center text-neutral-500 hover:text-neutral-900 shadow-md z-10"
         title={colapsado ? 'Expandir menú' : 'Colapsar menú'}
       >
         {colapsado ? <ChevronsRight size={13} /> : <ChevronsLeft size={13} />}
@@ -121,8 +121,8 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
               return (
                 <div key={l.label} onMouseEnter={(e) => abrirFlotante(e, l)} onMouseLeave={() => cerrarFlotante()}>
                   <div
-                    className={`flex items-center justify-center py-2.5 rounded-2xl transition-colors cursor-default ${
-                      rutaEnGrupo ? 'bg-primary-400 text-neutral-900' : flotante?.label === l.label ? 'bg-neutral-100 text-neutral-700' : 'text-neutral-500'
+                    className={`flex items-center justify-center py-2.5 rounded-full transition-colors cursor-default ${
+                      rutaEnGrupo ? 'bg-neutral-900 text-white' : flotante?.label === l.label ? 'bg-neutral-100 text-neutral-700' : 'text-neutral-500'
                     }`}
                   >
                     <Icon size={18} />
@@ -135,8 +135,8 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
                 <motion.button
                   whileTap={{ scale: 0.97 }}
                   onClick={() => setGrupoAbierto(expandido ? null : l.label)}
-                  className={`relative w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm transition-colors ${
-                    rutaEnGrupo && !expandido ? 'bg-primary-400 text-neutral-900 font-semibold shadow-ios' : 'text-neutral-600 hover:bg-white/60'
+                  className={`relative w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full text-sm transition-colors ${
+                    rutaEnGrupo && !expandido ? 'bg-neutral-900 text-white font-semibold' : 'text-neutral-600 hover:bg-white/70'
                   }`}
                 >
                   <Icon size={17} />
@@ -145,7 +145,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
                 </motion.button>
 
                 {expandido && (
-                  <div className="mt-1 ml-4 pl-3 border-l-2 border-primary-100 space-y-1">
+                  <div className="mt-1 ml-4 pl-3 border-l-2 border-white space-y-1">
                     {l.children.map((c) => {
                       const CIcon = c.icon
                       const active = pathname === c.href
@@ -154,7 +154,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
                         <Link
                           href={c.href}
                           className={`relative flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm transition-colors ${
-                            active ? 'bg-primary-50 text-primary-700 font-semibold' : 'text-neutral-500 hover:bg-white/60'
+                            active ? 'bg-white text-neutral-900 font-semibold' : 'text-neutral-600 hover:bg-white/70'
                           }`}
                         >
                           {CIcon && <CIcon size={15} />}
@@ -175,16 +175,16 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
             <motion.div key={l.href} whileTap={{ scale: 0.97 }} onMouseEnter={colapsado ? (e) => abrirFlotante(e, l) : undefined} onMouseLeave={colapsado ? () => cerrarFlotante() : undefined}>
             <Link
               href={l.href}
-              className={`relative flex items-center gap-2.5 py-2.5 rounded-2xl text-sm transition-colors ${
+              className={`relative flex items-center gap-2.5 py-2.5 rounded-full text-sm font-display transition-colors ${
                 colapsado ? 'justify-center' : 'px-3.5'
               } ${
-                active ? 'text-neutral-900 font-semibold' : 'text-neutral-600 hover:bg-white/60'
+                active ? 'text-white font-semibold' : 'text-neutral-600 hover:bg-white/70'
               }`}
             >
               {active && (
                 <motion.div
                   layoutId="sidebar-active-pill"
-                  className="absolute inset-0 bg-primary-400 rounded-2xl -z-10 shadow-ios"
+                  className="absolute inset-0 bg-neutral-900 rounded-full -z-10"
                   transition={{ type: 'spring', bounce: 0.2, duration: 0.5 }}
                 />
               )}
@@ -197,7 +197,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
         })}
       </nav>
 
-      <div className="mt-4 pt-3 border-t border-neutral-200/60 space-y-1 px-1">
+      <div className="mt-4 pt-3 border-t border-white/80 space-y-1 px-1">
         <div className={colapsado ? 'flex justify-center' : 'px-1'}>
           <AperturaCajaDiaria />
         </div>
@@ -248,7 +248,7 @@ export default function Sidebar({ onAbrirAsistente, userName = 'Usuario' }) {
         >
           {flotante.children ? (
             <div className="bg-neutral-900 text-white rounded-2xl shadow-ios-lg py-1.5 min-w-[170px] overflow-hidden">
-              <p className="text-[10px] font-semibold text-neutral-400 uppercase px-3 pt-1 pb-1.5">{flotante.label}</p>
+              <p className="text-[10px] font-semibold text-neutral-500 uppercase px-3 pt-1 pb-1.5">{flotante.label}</p>
               {flotante.children.map((c) => {
                 const CIcon = c.icon
                 return (

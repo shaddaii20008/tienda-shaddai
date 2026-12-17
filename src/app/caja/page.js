@@ -15,6 +15,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog'
 import StatCard from '@/components/StatCard'
+import { Select } from '@/components/ui/select'
 
 function inicioDeHoy() {
   const hoy = new Date()
@@ -235,24 +236,24 @@ export default function Caja() {
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-5 flex-wrap gap-3 cab-movil">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Caja</h1>
-          <p className="text-sm text-neutral-500 mt-1">Control de turnos y movimientos</p>
+          <h1 className="titulo-pagina">Caja</h1>
+          <p className="subtitulo-pagina">Control de turnos y movimientos</p>
         </div>
-        <Button onClick={() => setModalTraspaso(true)} variant="outline" className="border-neutral-200">
+        <Button onClick={() => setModalTraspaso(true)} variant="outline">
           <ArrowLeftRight size={16} className="mr-1.5" /> Traspaso entre cajas
         </Button>
       </div>
 
       {/* SELECTOR DE CAJA */}
-      <div className="flex gap-2 mb-5">
+      <div className="flex gap-2 mb-5 grid-movil">
         {['ventas', 'azul'].map((c) => (
           <button
             key={c}
             onClick={() => setCajaActiva(c)}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${
-              cajaActiva === c ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-500 border border-neutral-200'
+            className={`chip ${
+              cajaActiva === c ? 'chip-on' : 'chip-off'
             }`}
           >
             {NOMBRE_CAJA[c]}
@@ -263,55 +264,54 @@ export default function Caja() {
 
       {/* ESTADO DEL TURNO */}
       {!turnoActivo ? (
-        <div className="bg-white rounded-2xl border border-dashed border-neutral-300 p-5 text-center mb-5">
-          <Lock size={22} className="text-neutral-400 mx-auto mb-2" />
+        <div className="tarjeta !border-dashed !border-neutral-300 p-5 text-center mb-5">
+          <Lock size={22} className="text-neutral-500 mx-auto mb-2" />
           <p className="text-sm text-neutral-500 mb-3">No hay un turno abierto en {NOMBRE_CAJA[cajaActiva]}</p>
           <Button
             onClick={() => setModalApertura(true)}
-            className="bg-neutral-900 hover:bg-neutral-800"
           >
             <Unlock size={15} className="mr-1.5" /> Abrir turno
           </Button>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-neutral-200 p-4 mb-5 flex items-center justify-between flex-wrap gap-3">
+        <div className="tarjeta p-4 mb-5 flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-6 flex-wrap">
             <div>
-              <p className="text-xs text-neutral-400">Apertura</p>
+              <p className="text-xs text-neutral-500">Apertura</p>
               <p className="text-sm font-semibold text-neutral-800">Q{Number(turnoActivo.monto_apertura).toFixed(2)}</p>
             </div>
             <div>
-              <p className="text-xs text-neutral-400">Ingresos del turno</p>
+              <p className="text-xs text-neutral-500">Ingresos del turno</p>
               <p className="text-sm font-semibold text-primary-600">Q{Number(turnoActivo.ingresos).toFixed(2)}</p>
             </div>
             <div>
-              <p className="text-xs text-neutral-400">Egresos del turno</p>
+              <p className="text-xs text-neutral-500">Egresos del turno</p>
               <p className="text-sm font-semibold text-tertiary-500">Q{Number(turnoActivo.egresos).toFixed(2)}</p>
             </div>
             <div>
-              <p className="text-xs text-neutral-400">Debería haber ahora</p>
+              <p className="text-xs text-neutral-500">Debería haber ahora</p>
               <p className="text-base font-bold text-neutral-900">Q{Number(turnoActivo.esperado_ahora).toFixed(2)}</p>
             </div>
           </div>
-          <Button onClick={abrirModalCierre} variant="outline" className="border-tertiary-200 text-tertiary-500 hover:bg-tertiary-50">
+          <Button onClick={abrirModalCierre} variant="danger">
             <Lock size={15} className="mr-1.5" /> Cerrar turno
           </Button>
         </div>
       )}
 
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-3 cab-movil">
         <h2 className="text-sm font-semibold text-neutral-600">Movimientos de hoy — {NOMBRE_CAJA[cajaActiva]}</h2>
-        <Button onClick={() => setModalMovimiento(true)} className="bg-neutral-900 hover:bg-neutral-800" size="sm">
+        <Button onClick={() => setModalMovimiento(true)} size="sm">
           <Plus size={15} className="mr-1" /> Registrar movimiento
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 mb-4">
         <StatCard icon={TrendingUp} color="green" label="Ingresos hoy" value={`Q${totalIngresos.toFixed(2)}`} />
         <StatCard icon={TrendingDown} color="purple" label="Egresos hoy" value={`Q${totalEgresos.toFixed(2)}`} />
       </div>
 
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden mb-8">
+      <div className="tarjeta overflow-hidden mb-8">
         {cargando ? (
           <p className="p-5 text-sm text-neutral-500">Cargando...</p>
         ) : movimientos.length === 0 ? (
@@ -350,7 +350,7 @@ export default function Caja() {
 
       {/* HISTORIAL DE TURNOS CERRADOS */}
       <h2 className="text-sm font-semibold text-neutral-600 mb-3">Historial de cierres</h2>
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+      <div className="tarjeta overflow-hidden">
         {historialTurnos.length === 0 ? (
           <p className="p-5 text-sm text-neutral-500">Todavía no has cerrado ningún turno.</p>
         ) : (
@@ -396,7 +396,7 @@ export default function Caja() {
 
       {/* MODAL: REGISTRAR MOVIMIENTO */}
       <Dialog open={modalMovimiento} onOpenChange={setModalMovimiento}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Registrar movimiento — {NOMBRE_CAJA[cajaActiva]}</DialogTitle>
           </DialogHeader>
@@ -412,7 +412,7 @@ export default function Caja() {
             <Input placeholder="Monto" type="number" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} required />
             <Input placeholder="Descripción (ej. compra de bolsas)" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required />
             <DialogFooter className="mt-2">
-              <Button type="submit" disabled={guardando} className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" disabled={guardando} className="w-full">
                 {guardando ? 'Guardando...' : 'Registrar movimiento'}
               </Button>
             </DialogFooter>
@@ -422,7 +422,7 @@ export default function Caja() {
 
       {/* MODAL: ABRIR TURNO */}
       <Dialog open={modalApertura} onOpenChange={setModalApertura}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Abrir turno — {NOMBRE_CAJA[cajaActiva]}</DialogTitle>
           </DialogHeader>
@@ -438,7 +438,7 @@ export default function Caja() {
             />
             <Input placeholder="Nota (opcional)" value={notaApertura} onChange={(e) => setNotaApertura(e.target.value)} />
             <DialogFooter className="mt-2">
-              <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" className="w-full">
                 Abrir turno
               </Button>
             </DialogFooter>
@@ -448,7 +448,7 @@ export default function Caja() {
 
       {/* MODAL: CERRAR TURNO */}
       <Dialog open={modalCierre} onOpenChange={setModalCierre}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Cerrar turno — {NOMBRE_CAJA[cajaActiva]}</DialogTitle>
           </DialogHeader>
@@ -468,7 +468,7 @@ export default function Caja() {
               />
               <Input placeholder="Nota (opcional)" value={notaCierre} onChange={(e) => setNotaCierre(e.target.value)} />
               <DialogFooter className="mt-2">
-                <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
+                <Button type="submit" className="w-full">
                   Confirmar cierre
                 </Button>
               </DialogFooter>
@@ -479,19 +479,19 @@ export default function Caja() {
 
       {/* MODAL: TRASPASO ENTRE CAJAS */}
       <Dialog open={modalTraspaso} onOpenChange={setModalTraspaso}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Traspaso entre cajas</DialogTitle>
           </DialogHeader>
           <form onSubmit={realizarTraspaso} className="grid gap-3 mt-2">
-            <select
+            <Select
               value={direccionTraspaso}
               onChange={(e) => setDireccionTraspaso(e.target.value)}
-              className="border border-neutral-200 rounded-lg px-3 py-2 text-sm text-neutral-700"
+              className="border py-2 text-neutral-700"
             >
               <option value="ventas_a_azul">Ventas → Azul</option>
               <option value="azul_a_ventas">Azul → Ventas</option>
-            </select>
+            </Select>
             <Input
               placeholder="Monto a traspasar"
               type="number"
@@ -501,7 +501,7 @@ export default function Caja() {
               required
             />
             <DialogFooter className="mt-2">
-              <Button type="submit" className="bg-neutral-900 hover:bg-neutral-800 w-full">
+              <Button type="submit" className="w-full">
                 Registrar traspaso
               </Button>
             </DialogFooter>

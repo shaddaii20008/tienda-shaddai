@@ -7,6 +7,7 @@ import { User, Target, Users, Lock, Mail, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { Input } from '@/components/ui/input'
+import RecargasConfig from '@/components/RecargasConfig'
 
 export default function Configuracion() {
   const [userId, setUserId] = useState(null)
@@ -137,14 +138,14 @@ export default function Configuracion() {
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Configuración</h1>
-        <p className="text-sm text-neutral-500 mt-1">Tu cuenta, tu tienda y quién tiene acceso</p>
+        <h1 className="titulo-pagina">Configuración</h1>
+        <p className="subtitulo-pagina">Tu cuenta, tu tienda y quién tiene acceso</p>
       </div>
 
       {/* MI CUENTA */}
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+      <div className="tarjeta p-5">
         <div className="flex items-center gap-2 mb-4">
-          <div className="w-9 h-9 rounded-2xl gradient-primary-soft flex items-center justify-center">
+          <div className="w-9 h-9 rounded-control bg-primary-50 flex items-center justify-center">
             <User size={16} className="text-primary-600" />
           </div>
           <h2 className="font-semibold text-neutral-800">Mi cuenta</h2>
@@ -154,7 +155,7 @@ export default function Configuracion() {
         <label className="block text-xs font-medium text-neutral-500 mb-1">Mi nombre</label>
         <div className="flex gap-2 mb-4">
           <Input value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          <Button onClick={guardarMiNombre} disabled={guardandoNombrePropio} className="bg-neutral-900 text-white shrink-0">
+          <Button onClick={guardarMiNombre} disabled={guardandoNombrePropio} className="shrink-0">
             {guardandoNombrePropio ? '...' : 'Guardar'}
           </Button>
         </div>
@@ -169,36 +170,39 @@ export default function Configuracion() {
       </div>
 
       {/* NOMBRE DE LA TIENDA */}
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+      <div className="tarjeta p-5">
         <h2 className="font-semibold text-neutral-800 mb-3">Nombre de la tienda</h2>
         <div className="flex gap-2">
           <Input value={nombreTienda} onChange={(e) => setNombreTienda(e.target.value)} placeholder="Tienda Shaddai" />
-          <Button onClick={guardarNombreTienda} disabled={guardandoNombreTienda} className="bg-neutral-900 text-white shrink-0">
+          <Button onClick={guardarNombreTienda} disabled={guardandoNombreTienda} className="shrink-0">
             {guardandoNombreTienda ? '...' : 'Guardar'}
           </Button>
         </div>
       </div>
 
       {/* META MENSUAL */}
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+      <div className="tarjeta p-5">
         <div className="flex items-center gap-2 mb-3">
-          <div className="w-9 h-9 rounded-2xl gradient-primary-soft flex items-center justify-center">
+          <div className="w-9 h-9 rounded-control bg-primary-50 flex items-center justify-center">
             <Target size={16} className="text-primary-600" />
           </div>
           <h2 className="font-semibold text-neutral-800">Meta de ventas mensual</h2>
         </div>
         <div className="flex gap-2">
           <Input type="number" step="0.01" value={metaMensual} onChange={(e) => setMetaMensual(e.target.value)} />
-          <Button onClick={guardarMeta} disabled={guardandoMeta} className="bg-neutral-900 text-white shrink-0">
+          <Button onClick={guardarMeta} disabled={guardandoMeta} className="shrink-0">
             {guardandoMeta ? '...' : 'Guardar'}
           </Button>
         </div>
       </div>
 
+      {/* RECARGAS Y PAQUETES */}
+      <RecargasConfig />
+
       {/* REPORTES AUTOMÁTICOS POR CORREO */}
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+      <div className="tarjeta p-5">
         <div className="flex items-center gap-2 mb-3">
-          <div className="w-9 h-9 rounded-2xl gradient-primary-soft flex items-center justify-center">
+          <div className="w-9 h-9 rounded-control bg-primary-50 flex items-center justify-center">
             <Mail size={16} className="text-primary-600" />
           </div>
           <h2 className="font-semibold text-neutral-800">Reportes automáticos por correo</h2>
@@ -238,7 +242,7 @@ export default function Configuracion() {
             { clave: 'trimestral', label: 'Trimestral' },
             { clave: 'anual', label: 'Anual' },
           ].map((r) => (
-            <label key={r.clave} className="flex items-center gap-2.5 text-sm text-neutral-600 bg-neutral-50 rounded-xl px-3.5 py-2.5 cursor-pointer">
+            <label key={r.clave} className="flex items-center gap-2.5 text-sm text-neutral-600 mosaico px-3.5 py-2.5 cursor-pointer">
               <input
                 type="checkbox"
                 checked={!!reportesActivos[r.clave]}
@@ -249,16 +253,16 @@ export default function Configuracion() {
           ))}
         </div>
 
-        <Button onClick={guardarReportes} disabled={guardandoReportes} className="bg-neutral-900 text-white w-full">
+        <Button onClick={guardarReportes} disabled={guardandoReportes} className="w-full">
           {guardandoReportes ? 'Guardando...' : 'Guardar preferencias'}
         </Button>
       </div>
 
       {/* USUARIOS Y PERMISOS (solo dueño) */}
       {rol === 'dueño' && (
-        <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-white/60 shadow-ios p-5">
+        <div className="tarjeta p-5">
           <div className="flex items-center gap-2 mb-3">
-            <div className="w-9 h-9 rounded-2xl gradient-primary-soft flex items-center justify-center">
+            <div className="w-9 h-9 rounded-control bg-primary-50 flex items-center justify-center">
               <Users size={16} className="text-primary-600" />
             </div>
             <h2 className="font-semibold text-neutral-800">Usuarios y permisos</h2>
