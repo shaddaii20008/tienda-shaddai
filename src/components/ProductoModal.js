@@ -13,6 +13,8 @@ import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useDatos } from '@/lib/DatosContext'
+import { useConfirmar } from '@/components/ConfirmDialog'
+import { buscarSinCodigo } from '@/lib/parecidos'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import { Plus, ScanBarcode, Camera, Trash2, ChevronDown, Wand2, Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -41,7 +43,8 @@ function Seccion({ titulo, children }) {
 }
 
 export default function ProductoModal({ producto = null, inicial = null, onCerrar, onGuardado }) {
-  const { categorias, cargarCategorias, proveedores, cargarProveedores, cargarProductos } = useDatos()
+  const { categorias, cargarCategorias, proveedores, cargarProveedores, cargarProductos, productos } = useDatos()
+  const confirmarAccion = useConfirmar()
 
   const [editandoId, setEditandoId] = useState(producto?.id ?? null)
   const [form, setForm] = useState(() => producto
@@ -154,6 +157,38 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
       stock: parseInt(form.stock) || 0,
       stock_minimo: parseInt(form.stock_minimo) || 5,
       imagen_url: imagen || null,
+    }
+    // Producto NUEVO con código: ¿se parece a uno que ya agregaste sin código? Se unen en vez de crear otro repetido
+    if (!editandoId && payload.codigo_barras) {
+      const parecido = buscarSinCodigo(payload.nombre, (productos || []).filter((p) => p.activo !== false))
+      if (parecido) {
+        const ok = await confirmarAccion({
+          titulo: '¿Es el mismo producto?',
+          mensaje: `«${payload.nombre}» se parece a «${parecido.nombre}», que está en tu inventario sin código de barras.\n\nSi es el mismo, se unen: ese producto se queda con el código ${payload.codigo_barras} y no se crea uno repetido.`,
+          textoConfirmar: 'Sí, unirlos',
+          textoCancelar: 'No, es otro',
+        })
+        if (ok) {
+          const relleno = { codigo_barras: payload.codigo_barras }
+          if (!parecido.imagen_url && payload.imagen_url) relleno.imagen_url = payload.imagen_url
+          if (!parecido.categoria_id && payload.categoria_id) relleno.categoria_id = payload.categoria_id
+          if (!(Number(parecido.precio_compra) > 0) && payload.precio_compra > 0) relleno.precio_compra = payload.precio_compra
+          if (!(Number(parecido.precio_venta) > 0) && payload.precio_venta > 0) relleno.precio_venta = payload.precio_venta
+          if (!(Number(parecido.stock) > 0) && payload.stock > 0) relleno.stock = payload.stock
+          const r = await supabase.from('productos').update(relleno).eq('id', parecido.id).is('codigo_barras', null).select('id')
+          if (r.error || !r.data || r.data.length === 0) {
+            toast.error('No se pudo unir', { description: r.error?.message || 'Revisa tu permiso de inventario.' })
+            setGuardando(false)
+            return
+          }
+          await cargarProductos(true)
+          onGuardado?.({ ...parecido, ...relleno })
+          toast.success('Unidos', { description: `«${parecido.nombre}» ahora tiene el código ${payload.codigo_barras}` })
+          onCerrar()
+          setGuardando(false)
+          return
+        }
+      }
     }
     let id = editandoId
     let guardado = null

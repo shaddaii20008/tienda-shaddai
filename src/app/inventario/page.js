@@ -635,13 +635,13 @@ export default function Inventario() {
                       </button>
 
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-neutral-900 leading-tight break-words">{p.nombre}</p>
-                        <p className="text-xs text-neutral-500 mt-0.5 break-words">
+                        <p className="nombre text-neutral-900 break-words">{p.nombre}</p>
+                        <p className="texto-aux text-neutral-500 mt-0.5 break-words">
                           {p.categorias?.nombre || 'Sin categoría'} · {p.codigo_barras || 'Sin código'}
                         </p>
                         <p className="md:hidden text-sm mt-0.5">
-                          <span className="font-bold text-neutral-900">Q{Number(p.precio_venta).toFixed(2)}</span>
-                          <span className={`ml-2 font-display font-bold ${colorStock}`}>{p.stock}</span>
+                          <span className="cifra-fluida text-neutral-900">Q{Number(p.precio_venta).toFixed(2)}</span>
+                          <span className={`ml-2 cifra-fluida ${colorStock}`}>{p.stock}</span>
                         </p>
                         {(!p.imagen_url || (vinculos && idsProv.length === 0)) && (
                           <div className="flex flex-wrap gap-1 mt-1">
@@ -651,13 +651,13 @@ export default function Inventario() {
                         )}
                       </div>
 
-                      <div className="hidden md:flex items-center gap-6 text-right shrink-0">
-                        <div><p className="text-[10px] uppercase text-neutral-500">Compra</p><p className="text-sm text-neutral-600">Q{Number(p.precio_compra).toFixed(2)}</p></div>
-                        <div><p className="text-[10px] uppercase text-neutral-500">Venta</p><p className="text-sm font-bold text-neutral-900">Q{Number(p.precio_venta).toFixed(2)}</p></div>
-                        <div className="w-14">
-                          <p className="text-[10px] uppercase text-neutral-500">Stock</p>
-                          <p className={`font-display text-lg font-bold leading-tight ${colorStock}`}>{p.stock}</p>
-                        </div>
+                      <div className="hidden md:grid grid-cols-[4.25rem_5.5rem_3.25rem] gap-x-3 items-end text-right shrink-0">
+                        <p className="text-[10px] uppercase tracking-wide text-neutral-500 leading-none">Compra</p>
+                        <p className="text-[10px] uppercase tracking-wide text-neutral-500 leading-none">Venta</p>
+                        <p className="text-[10px] uppercase tracking-wide text-neutral-500 leading-none">Stock</p>
+                        <p className="texto-aux text-neutral-600 leading-tight mt-1" title={p.costo_estimado ? 'Costo estimado (15 % de ganancia). Se corrige solo con la próxima factura.' : undefined}>{p.costo_estimado ? '~' : ''}Q{Number(p.precio_compra).toFixed(2)}</p>
+                        <p className="cifra-fluida text-neutral-900 leading-tight mt-1">Q{Number(p.precio_venta).toFixed(2)}</p>
+                        <p className={`cifra-fluida leading-tight mt-1 ${colorStock}`}>{p.stock}</p>
                       </div>
                       <button type="button" onClick={() => abrirEditar(p)} className="icon-btn icon-btn-soft" title="Editar producto" aria-label="Editar producto">
                         <Pencil size={15} />

@@ -139,7 +139,7 @@ export default function Categorias() {
               >
                 <IconoCategoria nombre={cat.icono} size={26} className="shrink-0" style={{ color: cat.color || '#A8E63D' }} />
               </div>
-              <p className="text-sm font-medium text-neutral-800 truncate mb-2">{cat.nombre}</p>
+              <p className="nombre text-neutral-900 truncate mb-2">{cat.nombre}</p>
               <div className="flex gap-1.5">
                 <button
                   onClick={() => abrirEditar(cat)}

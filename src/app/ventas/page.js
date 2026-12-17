@@ -63,8 +63,7 @@ function formComunVacio() {
 }
 
 // Columnas de la lista de productos (en pantallas muy anchas aparece también la columna de código)
-const COLUMNAS_LISTA =
-  'grid grid-cols-[52px_minmax(0,1fr)_84px_64px_104px_36px_92px]'
+const COLUMNAS_LISTA = 'fila-lista'
 
 function idUnico() {
   return (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now() + Math.random())
@@ -541,6 +540,16 @@ export default function Ventas() {
       .map((item) => (item.idCarrito === idCarrito ? { ...item, cantidad: item.cantidad + delta } : item))
       .filter((item) => item.cantidad > 0)
     actualizarTicketActivo({ carrito: nuevoCarrito })
+  }
+
+  // Escribir la cantidad directamente (por ejemplo 12). Un campo vacío mientras se escribe no cambia nada.
+  function fijarCantidad(idCarrito, valor) {
+    const n = parseInt(valor, 10)
+    if (!Number.isFinite(n) || n < 1) return
+    const cantidad = Math.min(n, 9999)
+    actualizarTicketActivo({
+      carrito: ticketActivo.carrito.map((item) => (item.idCarrito === idCarrito ? { ...item, cantidad } : item)),
+    })
   }
 
   function quitarDelCarrito(idCarrito) {
@@ -1164,15 +1173,15 @@ export default function Ventas() {
               <button
                 type="button"
                 onClick={() => setRecargaAbierta(true)}
-                className="md:shrink-0 w-full md:w-[270px] md:snap-start text-left tarjeta !border-white p-2.5 md:p-3 flex items-center gap-2.5 md:gap-3 transition hover:brightness-[1.03]"
+                className="md:shrink-0 w-full md:w-auto md:min-w-[9rem] md:snap-start text-left tarjeta !border-white p-2.5 md:px-3 md:py-2 flex items-center gap-2.5 transition hover:brightness-[1.03]"
                 style={{ background: 'radial-gradient(120% 150% at 0% 0%, rgba(167,139,250,0.16), transparent 55%), radial-gradient(110% 130% at 100% 0%, rgba(253,186,116,0.15), transparent 55%), radial-gradient(130% 140% at 60% 120%, rgba(110,231,183,0.22), transparent 60%), rgba(255,255,255,0.66)' }}
               >
-                <div className="w-9 h-9 md:w-11 md:h-11 rounded-full shrink-0 flex items-center justify-center bg-neutral-900 text-white">
-                  <Smartphone size={20} />
+                <div className="w-9 h-9 md:w-8 md:h-8 rounded-full shrink-0 flex items-center justify-center bg-neutral-900 text-white">
+                  <Smartphone size={18} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-neutral-900 leading-tight">Recarga</p>
-                  <p className="text-xs text-neutral-600 mt-0.5 max-md:hidden">Claro · Tigo · paquetes</p>
+                  <p className="text-xs text-neutral-600 mt-0.5 hidden">Claro · Tigo · paquetes</p>
                 </div>
               </button>
               {destacados.map(({ fav, producto }) => {
@@ -1182,16 +1191,16 @@ export default function Ventas() {
                 const sinStock = producto && producto.stock <= 0
                 const detalle = producto?.categorias?.nombre || (producto ? '' : 'Producto común')
                 return (
-                  <div key={fav.id} className="relative md:shrink-0 w-full md:w-[270px] md:snap-start">
+                  <div key={fav.id} className="relative md:shrink-0 w-full md:w-auto md:min-w-[10rem] md:max-w-[15rem] md:snap-start">
                     <button
                       type="button"
                       onClick={() => agregarDestacado({ producto, nombre: fav.nombre, precio: fav.precio })}
-                      className={`w-full h-full text-left tarjeta p-2.5 md:p-3 flex items-center gap-2.5 md:gap-3 transition-colors hover:bg-white/90 ${
+                      className={`w-full h-full text-left tarjeta p-2.5 md:px-3 md:py-2 flex items-center gap-2.5 transition-colors hover:bg-white/90 ${
                         enTicket > 0 ? '!border-neutral-900 !bg-white' : ''
                       }`}
                     >
                       <div
-                        className="w-9 h-9 md:w-11 md:h-11 rounded-full shrink-0 overflow-hidden flex items-center justify-center font-display text-lg font-bold text-neutral-900 bg-white/80"
+                        className="w-9 h-9 md:hidden rounded-full shrink-0 overflow-hidden flex items-center justify-center font-display text-lg font-bold text-neutral-900 bg-white/80"
                         style={producto?.imagen_url ? { backgroundColor: '#F5F5F5' } : undefined}
                       >
                         {producto?.imagen_url ? (
@@ -1201,9 +1210,9 @@ export default function Ventas() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-neutral-900 leading-tight line-clamp-2">{nombre}</p>
-                        <p className="md:hidden font-display text-base font-bold text-neutral-900 mt-0.5">Q{precio.toFixed(2)}</p>
-                        <p className={`text-xs mt-0.5 ${enTicket > 0 || sinStock ? '' : 'max-md:hidden'}`}>
+                        <p className="nombre-sm text-neutral-900 line-clamp-2 md:line-clamp-1">{nombre}</p>
+                        <p className="md:hidden cifra-fluida text-neutral-900 mt-0.5">Q{precio.toFixed(2)}</p>
+                        <p className={`text-xs mt-0.5 ${enTicket > 0 || sinStock ? '' : 'hidden'}`}>
                           {sinStock ? (
                             <span className="font-display font-bold text-tertiary-500">{producto.stock}</span>
                           ) : enTicket > 0 ? (
@@ -1242,7 +1251,7 @@ export default function Ventas() {
                 return (
                   <div key={it.id} className="flex items-center gap-3 bg-white border border-neutral-200 rounded-control px-3 py-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-neutral-900 truncate">{it.nombre}</p>
+                      <p className="nombre-sm text-neutral-900 truncate">{it.nombre}</p>
                       <p className="text-xs text-neutral-500 truncate">{it.codigo_barras || 'Sin código'}</p>
                     </div>
                     {conPrecio ? (
@@ -1265,40 +1274,34 @@ export default function Ventas() {
           </div>
         )}
 
-        {/* LISTA DE PRODUCTOS — computadora */}
+        {/* LISTA DE PRODUCTOS — computadora: la fila entera es el botón de agregar (un clic = 1 unidad; la cantidad se ajusta en el ticket) */}
         <div className="hidden md:block">
-          <div className={`${COLUMNAS_LISTA} gap-3 px-3 pb-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-500`}>
-            <span></span>
-            <span>Producto</span>
-            <span className="text-right">Precio</span>
-            <span className="text-right">Stock</span>
-            <span className="text-center">Cantidad</span>
-            <span />
-            <span />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
+          <div className="tarjeta !rounded-[22px] overflow-hidden divide-y divide-neutral-200/60">
             {productosLista.length === 0 && (
-              <p className="text-sm text-neutral-500 text-center py-10 bg-white border border-dashed border-neutral-300 rounded-control">
-                No se encontraron productos
-              </p>
+              <p className="text-sm text-neutral-500 text-center py-10">No se encontraron productos</p>
             )}
             {productosLista.map((p) => {
               const sinStock = p.stock <= 0
+              const stockBajo = !sinStock && p.stock <= (p.stock_minimo ?? 0)
               const tieneCombo = combosPorProducto[p.id]?.length > 0
               const enTicket = enTicketPorProducto[p.id] || 0
-              const cantidad = cantidadFila(p.id)
+              const esFavorito = !!favoritoDeProducto(p.id)
               return (
                 <div
                   key={p.id}
-                  className={`${COLUMNAS_LISTA} gap-3 items-center px-3 py-2 tarjeta !rounded-[18px] transition-all ${
-                    enTicket > 0
-                      ? '!border-neutral-900 !bg-white'
-                      : 'hover:bg-white/90'
-                  }`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => agregarDesdeLista(p)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault()
+                      agregarDesdeLista(p)
+                    }
+                  }}
+                  className={`group flex items-center gap-3 px-3 py-2.5 cursor-pointer transition-colors hover:bg-white/80 active:bg-white focus-visible:bg-white outline-none ${enTicket > 0 ? 'bg-white/70' : ''}`}
                 >
                   <div
-                    className="w-[52px] h-[52px] rounded-[18px] shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
+                    className="w-11 h-11 rounded-[16px] shrink-0 overflow-hidden flex items-center justify-center text-sm font-bold text-white"
                     style={p.imagen_url ? { backgroundColor: '#F5F5F5' } : { backgroundColor: colorAvatar(p.id) }}
                   >
                     {p.imagen_url ? (
@@ -1308,96 +1311,58 @@ export default function Ventas() {
                     )}
                   </div>
 
-                  <div className="min-w-0 flex flex-col items-start gap-0.5">
-                    <div className="flex items-start gap-1.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => alternarDestacado(p)}
-                        title={favoritoDeProducto(p.id) ? 'Quitar de destacados' : 'Destacar para acceso rápido'}
-                        aria-label="Destacar"
-                        className="shrink-0 mt-[1px] text-neutral-300 hover:text-neutral-900"
-                      >
-                        <Star size={15} className={favoritoDeProducto(p.id) ? 'fill-neutral-900 text-neutral-900' : ''} />
-                      </button>
-                      <p className="text-[15px] font-semibold text-neutral-900 leading-tight line-clamp-2">{p.nombre}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
-                      {p.categorias?.nombre && (
-                        <span className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: p.categorias.color || '#A8E63D' }} />
-                          {p.categorias.nombre}
-                        </span>
-                      )}
-                      {p.codigo_barras && <span className="font-mono text-[12px]">{p.codigo_barras}</span>}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="nombre text-neutral-900 line-clamp-2">{p.nombre}</p>
                       {tieneCombo && (
-                        <span className="text-[10px] font-bold bg-primary-100 text-primary-700 rounded px-1.5 py-0.5">Combo</span>
+                        <span className="text-[10px] font-bold bg-primary-100 text-primary-700 rounded px-1.5 py-0.5 shrink-0">Combo</span>
                       )}
                     </div>
-                    {enTicket > 0 && (
-                      <span className="inline-flex items-center gap-1 text-primary-700 text-[11.5px] font-semibold">
-                        <Check size={12} strokeWidth={3} /> {enTicket} en el ticket
-                      </span>
-                    )}
+                    <p className="texto-aux text-neutral-500 truncate">
+                      {[p.categorias?.nombre, p.codigo_barras].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
 
-                  <p className="text-base font-extrabold text-neutral-900 text-right">Q{Number(p.precio_venta).toFixed(2)}</p>
+                  {enTicket > 0 && (
+                    <span className="shrink-0 text-xs font-bold text-white bg-neutral-900 rounded-full px-2 py-0.5">×{enTicket}</span>
+                  )}
 
-                  <div className="flex justify-end">
-                    <span
-                      title="Stock"
-                      className={`font-display text-lg font-bold tabular-nums ${
-                        sinStock ? 'text-tertiary-500' : p.stock <= (p.stock_minimo ?? 0) ? 'text-warning-500' : 'text-success-500'
-                      }`}
-                    >
-                      {p.stock}
-                    </span>
-                  </div>
+                  <p className="cifra-fluida text-neutral-900 text-right w-[5.5rem] shrink-0">Q{Number(p.precio_venta).toFixed(2)}</p>
 
-                  <div className="flex items-center h-9 border border-neutral-300 rounded-control bg-white overflow-hidden">
+                  <p
+                    title="Existencias"
+                    className={`w-10 shrink-0 text-right texto-aux tabular-nums ${
+                      sinStock ? 'text-tertiary-500' : stockBajo ? 'text-warning-500' : 'text-neutral-400'
+                    }`}
+                  >
+                    {p.stock}
+                  </p>
+
+                  {/* Acciones poco frecuentes: discretas, se ven completas al pasar el mouse */}
+                  <div className="flex items-center shrink-0 transition-opacity [@media(hover:hover)]:opacity-40 group-hover:opacity-100 focus-within:opacity-100">
                     <button
                       type="button"
-                      aria-label="Menos"
-                      onClick={() => cambiarCantidadFila(p.id, cantidad - 1)}
-                      className="w-8 h-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center"
+                      onClick={(e) => { e.stopPropagation(); alternarDestacado(p) }}
+                      title={esFavorito ? 'Quitar de destacados' : 'Destacar para acceso rápido'}
+                      aria-label="Destacar"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-500 hover:bg-neutral-900/5 hover:text-neutral-900"
                     >
-                      <Minus size={13} />
+                      <Star size={16} className={esFavorito ? 'fill-neutral-900 text-neutral-900' : ''} />
                     </button>
-                    <input
-                      type="number"
-                      min={1}
-                      value={cantidad}
-                      onChange={(e) => cambiarCantidadFila(p.id, e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && agregarDesdeLista(p)}
-                      aria-label={`Cantidad de ${p.nombre}`}
-                      className="flex-1 min-w-0 w-full text-center text-[15px] font-bold outline-none bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                    />
                     <button
                       type="button"
-                      aria-label="Más"
-                      onClick={() => cambiarCantidadFila(p.id, cantidad + 1)}
-                      className="w-8 h-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center"
+                      onClick={(e) => { e.stopPropagation(); setProductoEditando({ producto: p, k: Date.now() }) }}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-500 hover:bg-neutral-900/5 hover:text-neutral-900"
+                      title="Editar producto"
+                      aria-label={`Editar ${p.nombre}`}
                     >
-                      <Plus size={13} />
+                      <Pencil size={15} />
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setProductoEditando({ producto: p, k: Date.now() })}
-                    className="icon-btn"
-                    title="Editar producto"
-                    aria-label={`Editar ${p.nombre}`}
-                  >
-                    <Pencil size={15} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => agregarDesdeLista(p)}
-                    className="h-9 px-4 rounded-full bg-transparent border border-neutral-900 text-neutral-900 hover:bg-neutral-900/5 font-display text-sm font-semibold transition-colors"
-                  >
-                    Agregar
-                  </button>
+                  <span className="w-9 h-9 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform" aria-hidden="true">
+                    <Plus size={18} strokeWidth={2.25} />
+                  </span>
                 </div>
               )
             })}
@@ -1446,9 +1411,9 @@ export default function Ventas() {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-neutral-900 truncate">{p.nombre}</p>
+                    <p className="nombre-sm text-neutral-900 truncate">{p.nombre}</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className={`font-display text-sm font-bold ${sinStock ? 'text-tertiary-500' : p.stock <= (p.stock_minimo ?? 0) ? 'text-warning-500' : 'text-success-500'}`}>
+                      <span className={`cifra-fluida ${sinStock ? 'text-tertiary-500' : p.stock <= (p.stock_minimo ?? 0) ? 'text-warning-500' : 'text-success-500'}`}>
                         {p.stock}
                       </span>
                       {tieneCombo && (
@@ -1459,7 +1424,7 @@ export default function Ventas() {
                     </div>
                   </div>
 
-                  <p className="text-base font-extrabold text-neutral-900 shrink-0">Q{Number(p.precio_venta).toFixed(2)}</p>
+                  <p className="cifra-fluida text-neutral-900 shrink-0">Q{Number(p.precio_venta).toFixed(2)}</p>
                 </button>
                 <button
                   type="button"
@@ -1542,14 +1507,14 @@ export default function Ventas() {
               const productoActual = item.producto_id ? productos.find((p) => p.id === item.producto_id) : null
               const sinStock = productoActual && productoActual.stock <= 0
               return (
-                <div key={item.idCarrito} className="flex flex-col gap-2 pb-3 border-b border-neutral-200/60 last:border-0 last:pb-0">
-                  <div className="flex items-center gap-2.5">
-                    {/* Eliminar: a la izquierda, lejos de los botones de cantidad, para no tocarlo por accidente */}
-                    <button onClick={() => quitarDelCarrito(item.idCarrito)} className="icon-btn icon-btn-danger shrink-0" aria-label="Quitar del ticket" title="Quitar del ticket">
-                      <Trash2 size={16} />
-                    </button>
-                    <p className="flex-1 min-w-0 text-base md:text-sm font-semibold text-neutral-900 flex items-center gap-1.5">
-                      <span className="line-clamp-2 leading-snug">{item.nombre}</span>
+                <div key={item.idCarrito} className="flex items-center gap-2.5 pb-3 border-b border-neutral-200/60 last:border-0 last:pb-0">
+                  {/* Eliminar: a la izquierda, lejos de los botones de cantidad, para no tocarlo por accidente */}
+                  <button onClick={() => quitarDelCarrito(item.idCarrito)} className="icon-btn icon-btn-danger shrink-0" aria-label="Quitar del ticket" title="Quitar del ticket">
+                    <Trash2 size={16} />
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-neutral-900 flex items-center gap-1.5">
+                      <span className="nombre-lg line-clamp-2">{item.nombre}</span>
                       {item.esComun && (
                         <span className="text-[10px] font-semibold bg-secondary-100 text-neutral-600 rounded-full px-1.5 py-0.5 shrink-0">
                           Común
@@ -1561,21 +1526,31 @@ export default function Ventas() {
                         </span>
                       )}
                     </p>
+                    <p className="texto-aux text-neutral-500 mt-0.5">Q{item.precio_unitario.toFixed(2)} c/u</p>
+                  </div>
+                  <div className="shrink-0 flex flex-col items-end gap-1">
                     <span
                       onDoubleClick={() => abrirEditarPrecio(item)}
                       title="Doble clic para editar el precio"
-                      className="font-display text-2xl md:text-xl font-bold tracking-tight text-neutral-900 text-right cursor-pointer select-none tabular-nums"
+                      className="cifra-fluida-lg text-neutral-900 text-right cursor-pointer select-none leading-none"
                     >
                       Q{(item.cantidad * item.precio_unitario).toFixed(2)}
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pl-[calc(2.25rem+0.625rem)]">
-                    <p className="text-xs text-neutral-500">Q{item.precio_unitario.toFixed(2)} c/u</p>
-                    <div className="flex items-center gap-1 bg-white/70 border border-white rounded-full px-1 py-1">
+                    <div className="flex items-center gap-0.5 bg-white/70 border border-white rounded-full p-0.5">
                       <button onClick={() => cambiarCantidad(item.idCarrito, -1)} aria-label="Quitar una unidad" title="Quitar una unidad" className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-900 active:text-white transition-colors">
                         <Minus size={18} strokeWidth={2.25} />
                       </button>
-                      <span className="font-display text-lg md:text-base font-bold w-8 text-center tabular-nums">{item.cantidad}</span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={item.cantidad}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => fijarCantidad(item.idCarrito, e.target.value)}
+                        aria-label={`Cantidad de ${item.nombre}`}
+                        title="Toca el número para escribir otra cantidad"
+                        className="font-display text-lg md:text-base font-bold w-9 text-center tabular-nums bg-transparent outline-none rounded-md focus:bg-white [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
                       <button onClick={() => cambiarCantidad(item.idCarrito, 1)} aria-label="Agregar una unidad" title="Agregar una unidad" className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white active:bg-neutral-900 active:text-white transition-colors">
                         <Plus size={18} strokeWidth={2.25} />
                       </button>
@@ -1616,7 +1591,7 @@ export default function Ventas() {
       {ticketActivo.carrito.length > 0 && (
         <>
           <div className="md:hidden h-20" aria-hidden="true" />
-          <div className="md:hidden fixed inset-x-3 bottom-[5.25rem] z-30 tarjeta-fuerte !rounded-[22px] pl-4 pr-2.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="md:hidden fixed inset-x-3 bottom-[5.25rem] z-30 tarjeta-fuerte backdrop-blur-md !rounded-[22px] pl-4 pr-2.5 py-2.5 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => document.getElementById('ticket-venta')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}

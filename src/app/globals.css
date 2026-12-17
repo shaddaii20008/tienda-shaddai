@@ -140,13 +140,19 @@
     -webkit-font-smoothing: antialiased;
     min-height: 100vh;
     background-color: #F5F6F8;
-    /* Fondo gris claro con un aura muy suave (lila, durazno, menta) para que el vidrio tenga algo que difuminar */
+  }
+  /* Fondo gris claro con un aura muy suave (lila, durazno, menta). Va en una capa fija propia: no se repinta al desplazar la pantalla (antes era background-attachment: fixed, que es lento). */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
     background-image:
       radial-gradient(60rem 40rem at 8% -10%, rgba(167, 139, 250, 0.16), transparent 60%),
       radial-gradient(50rem 36rem at 100% 0%, rgba(253, 186, 116, 0.16), transparent 60%),
       radial-gradient(56rem 40rem at 70% 110%, rgba(110, 231, 183, 0.16), transparent 60%),
       linear-gradient(135deg, #F6F7F9 0%, #ECEEF2 60%, #E4E8EE 100%);
-    background-attachment: fixed;
   }
   /* Iconos: línea fina como en la guía */
   svg.lucide { stroke-width: 1.75; }
@@ -158,17 +164,14 @@
 @layer components {
   /* VIDRIO: la superficie base de tarjetas y contenedores */
   .tarjeta {
-    background: rgba(255, 255, 255, 0.60);
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
-    backdrop-filter: blur(24px) saturate(160%);
+    /* Sin desenfoque (backdrop-filter): con decenas de tarjetas en pantalla era lo que más hacía lenta la carga. Se compensa con un blanco un poco más opaco. */
+    background: rgba(255, 255, 255, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.85);
     border-radius: var(--radius-card);
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 24px rgba(24, 24, 27, 0.035);
   }
   .tarjeta-fuerte {
-    background: rgba(255, 255, 255, 0.82);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
-    backdrop-filter: blur(28px) saturate(160%);
+    background: rgba(255, 255, 255, 0.92);
     border: 1px solid rgba(255, 255, 255, 0.9);
     border-radius: var(--radius-card);
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 10px 30px rgba(24, 24, 27, 0.05);
@@ -272,22 +275,59 @@
 }
 
 /* ===== Impresión de recibos y etiquetas ===== */
+/* Pantalla: la zona de impresión de etiquetas no se ve */
+#zona-impresion { display: none; }
+
 @media print {
-  body * {
+  /* Al imprimir no va el fondo de colores */
+  body::before { display: none !important; }
+  /* Etiquetas: se oculta TODO lo demás (no solo se hace invisible) para que no salgan páginas en blanco */
+  body:has(#zona-impresion) > *:not(#zona-impresion) {
+    display: none !important;
+  }
+  body:has(#zona-impresion) {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    overflow: visible !important;
+  }
+  #zona-impresion { display: block; }
+  #zona-impresion .zona-rollo { display: block; }
+  #zona-impresion .zona-ticket { display: block; width: 100%; padding: 0; }
+  #zona-impresion .zona-ticket .etiqueta-impresa { padding: 1.5mm 2mm; }
+  #zona-impresion .zona-ticket .etiqueta-nombre { font-size: 9pt; }
+  #zona-impresion .zona-ticket .etiqueta-precio { font-size: 12pt; }
+  #zona-impresion .zona-hoja { display: flex; flex-wrap: wrap; gap: 2mm; justify-content: flex-start; align-content: flex-start; }
+  .etiqueta-impresa {
+    box-sizing: border-box;
+    overflow: hidden;
+    padding: 1.2mm 1.5mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #fff;
+    color: #000;
+  }
+  .etiqueta-nombre { font-size: 7pt; font-weight: 700; line-height: 1.1; text-align: center; width: 100%; max-height: 2.2em; overflow: hidden; margin: 0; }
+  .etiqueta-barras { flex: 1 1 0; min-height: 0; width: 100%; }
+  .etiqueta-precio { font-size: 9pt; font-weight: 800; line-height: 1; margin: 0; }
+
+  /* Recibo de venta (sin cambios) */
+  body:not(:has(#zona-impresion)) * {
     visibility: hidden;
   }
-  #recibo-imprimir, #recibo-imprimir *,
-  #etiquetas-imprimir, #etiquetas-imprimir * {
+  body:not(:has(#zona-impresion)) #recibo-imprimir,
+  body:not(:has(#zona-impresion)) #recibo-imprimir * {
     visibility: visible;
   }
-  #recibo-imprimir, #etiquetas-imprimir {
+  body:not(:has(#zona-impresion)) #recibo-imprimir {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
-  }
-  .etiqueta-imprimir {
-    page-break-inside: avoid;
   }
 }
 
@@ -323,3 +363,29 @@
   .cab-movil > a { width: 100%; display: flex; justify-content: center; }
   .cab-movil > a > button { width: 100%; }
 }
+
+
+/* ===== Tipografía fluida: el texto se ajusta al ancho de la pantalla (con mínimo y máximo, para que nunca se salga de su caja) ===== */
+/* Nombres de productos, clientes y proveedores: Work Sans en negrita fuerte, para dar contraste */
+.nombre-sm, .nombre, .nombre-lg {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', var(--font-inter), 'Inter', system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.nombre-sm { font-size: clamp(0.82rem, 0.78rem + 0.2vw, 0.94rem); }
+.nombre    { font-size: clamp(0.88rem, 0.82rem + 0.28vw, 1.02rem); }
+.nombre-lg { font-size: clamp(0.96rem, 0.88rem + 0.4vw, 1.16rem); }
+/* Cifras (precios, stock): Space Grotesk, mismo peso, tamaño fluido */
+.cifra-fluida    { font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; font-size: clamp(1.05rem, 0.95rem + 0.4vw, 1.35rem); }
+.cifra-fluida-lg { font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-size: clamp(1.4rem, 1.2rem + 0.9vw, 1.85rem); }
+/* Texto de apoyo (códigos, "c/u", categorías) */
+.texto-aux { font-size: clamp(0.78rem, 0.74rem + 0.2vw, 0.92rem); }
+/* Fila de la lista de Ventas: columnas proporcionales al ancho (en vez de píxeles fijos) */
+.fila-lista {
+  display: grid;
+  column-gap: 0.625rem;
+  grid-template-columns: 52px minmax(0, 1fr) 5rem 3rem 6.5rem 2.25rem 5.25rem;
+}
+.pildora { font-size: clamp(0.78rem, 0.74rem + 0.22vw, 0.92rem); padding: 0.2rem 0.7rem; }

@@ -130,7 +130,7 @@ export default function Creditos() {
               <div key={c.id} className="tarjeta p-5">
                 <div className="flex items-start justify-between mb-2">
                   <div>
-                    <p className="text-sm font-semibold text-neutral-800">{c.nombre}</p>
+                    <p className="nombre text-neutral-900">{c.nombre}</p>
                     <p className="text-xs text-neutral-500">{c.categoria || 'Sin categoría'}</p>
                   </div>
                   <span className="text-xs bg-primary-50 text-primary-600 rounded-full px-2.5 py-1 font-semibold">

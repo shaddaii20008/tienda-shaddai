@@ -198,7 +198,7 @@ export default function Proveedores() {
                   onClick={() => abrirModalProductos(p)}
                   className="cursor-pointer hover:bg-neutral-50"
                 >
-                  <TableCell className="font-medium text-neutral-800">{p.nombre}</TableCell>
+                  <TableCell className="nombre text-neutral-900">{p.nombre}</TableCell>
                   <TableCell className="text-neutral-500">{p.contacto || '—'}</TableCell>
                   <TableCell className="text-neutral-600">
                     {p.telefono ? (

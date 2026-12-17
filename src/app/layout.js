@@ -2,12 +2,14 @@ import './globals.css'
 import AppShell from '@/components/layout/AppShell'
 import { DatosProvider } from '@/lib/DatosContext'
 import { Toaster } from 'sonner'
-import { Work_Sans, Space_Grotesk, JetBrains_Mono } from 'next/font/google'
+import { Work_Sans, Space_Grotesk, JetBrains_Mono, Inter } from 'next/font/google'
 import { ConfirmProvider } from '@/components/ConfirmDialog'
 
 // Estilo Aura Glass: Work Sans para el texto, Space Grotesk para títulos, cifras y botones, JetBrains Mono para códigos.
 const work = Work_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-work' })
 const space = Space_Grotesk({ subsets: ['latin'], display: 'swap', variable: '--font-space' })
+// Nombres: SF Pro Display en dispositivos Apple (fuente del sistema) y Inter (la más parecida) en Windows/Android.
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' })
 const mono = JetBrains_Mono({ subsets: ['latin'], display: 'swap', variable: '--font-jetbrains' })
 
 export const metadata = {
@@ -18,7 +20,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es" className={`${work.variable} ${space.variable} ${mono.variable}`}>
+    <html lang="es" className={`${work.variable} ${space.variable} ${mono.variable} ${inter.variable}`}>
       <body>
         <DatosProvider>
           <ConfirmProvider>

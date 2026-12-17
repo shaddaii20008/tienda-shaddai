@@ -4,11 +4,12 @@ import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import { toast } from 'sonner'
 import { notificarCompra } from '@/lib/notificaciones'
 import { supabase } from '@/lib/supabase'
-import { coincide, palabras } from '@/lib/buscar'
+import { coincide, palabras, normalizar } from '@/lib/buscar'
 import { useDatos } from '@/lib/DatosContext'
-import { Search, Plus, X, Package, Upload, FileText, TriangleAlert, Eye, Sparkles, Loader2, Check, Camera, Trash2, ChevronDown } from 'lucide-react'
+import { Search, Plus, X, Package, Upload, FileText, TriangleAlert, Eye, Loader2, Camera, Trash2, ChevronDown, FileCode2 } from 'lucide-react'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import ListaProductosSinCodigo from '@/components/ListaProductosSinCodigo'
+import ImportarFacturaXml from '@/components/ImportarFacturaXml'
 import { useEsMovil } from '@/lib/useEsMovil'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
@@ -55,11 +56,7 @@ export default function Compras() {
   const [archivoFactura, setArchivoFactura] = useState(null)
   const [subiendoFactura, setSubiendoFactura] = useState(false)
 
-  const [modalIA, setModalIA] = useState(false)
-  const [archivoIA, setArchivoIA] = useState(null)
-  const [analizando, setAnalizando] = useState(false)
-  const [itemsDetectados, setItemsDetectados] = useState(null)
-  const [agregandoDetectados, setAgregandoDetectados] = useState(false)
+  const [modalXml, setModalXml] = useState(false)
 
   const [modalProveedor, setModalProveedor] = useState(false)
   const [nombreProveedor, setNombreProveedor] = useState('')
@@ -499,108 +496,13 @@ export default function Compras() {
     setGuardando(false)
   }
 
-  function normalizar(texto) {
-    return (texto || '').toLowerCase().trim()
-  }
-
-  function buscarCoincidencia(nombreDetectado) {
-    const n = normalizar(nombreDetectado)
-    return productos.find((p) => normalizar(p.nombre) === n || normalizar(p.nombre).includes(n) || n.includes(normalizar(p.nombre)))
-  }
-
-  function parsearTextoFactura(texto) {
-    const lineas = texto.split('\n').map((l) => l.trim()).filter(Boolean)
-    const items = []
-
-    lineas.forEach((linea) => {
-      const lineaLower = linea.toLowerCase()
-      // Ignorar lineas que claramente no son productos (encabezados, totales, datos del negocio)
-      if (/(total|subtotal|iva|fecha|factura|nit|direcci[oó]n|tel[eé]fono|gracias|firma|serie|documento)/.test(lineaLower)) return
-
-      const numeros = linea.match(/\d+(?:[.,]\d{1,2})?/g)
-      if (!numeros || numeros.length === 0) return
-
-      let nombre = linea
-      numeros.forEach((n) => { nombre = nombre.replace(n, ' ') })
-      nombre = nombre.replace(/[Qq.,:$\-]+/g, ' ').replace(/\s+/g, ' ').trim()
-
-      if (nombre.length < 2) return
-
-      const nums = numeros.map((n) => parseFloat(n.replace(',', '.')))
-      let cantidad = 1
-      let costo = nums[nums.length - 1]
-
-      if (nums.length >= 2) {
-        const posibleCantidad = nums[0]
-        if (Number.isInteger(posibleCantidad) && posibleCantidad > 0 && posibleCantidad < 1000) {
-          cantidad = posibleCantidad
-        }
-      }
-
-      items.push({ nombre, codigo: null, cantidad, costo_unitario: costo || 0 })
-    })
-
-    return items
-  }
-
-  async function analizarFactura() {
-    if (!archivoIA) {
-      toast.error('Selecciona una foto de la factura primero')
-      return
-    }
-    setAnalizando(true)
-    setItemsDetectados(null)
-
-    try {
-      const { createWorker } = await import('tesseract.js')
-      const worker = await createWorker('spa')
-      const { data } = await worker.recognize(archivoIA)
-      await worker.terminate()
-
-      const items = parsearTextoFactura(data.text)
-
-      if (items.length === 0) {
-        toast.info('No se detectó ningún producto', { description: 'Intenta con una foto más clara, bien iluminada y derecha' })
-        setAnalizando(false)
-        return
-      }
-
-      const conCoincidencias = items.map((item, i) => {
-        const match = buscarCoincidencia(item.nombre)
-        return {
-          idTemp: i,
-          nombre: item.nombre,
-          codigo: '',
-          cantidad: item.cantidad,
-          costo_unitario: item.costo_unitario,
-          producto_id: match ? match.id : null,
-          precio_venta_nuevo: match ? match.precio_venta : (item.costo_unitario * 1.3).toFixed(2),
-        }
-      })
-
-      setItemsDetectados(conCoincidencias)
-      toast.success('Se detectaron ' + conCoincidencias.length + ' línea(s)', {
-        description: 'El OCR gratuito comete más errores que una IA — revisa cada línea con cuidado',
-      })
-    } catch (err) {
-      toast.error('Error al leer la factura', { description: err.message })
-    }
-    setAnalizando(false)
-  }
-
-  function actualizarItemDetectado(idTemp, campo, valor) {
-    setItemsDetectados(itemsDetectados.map((it) => (it.idTemp === idTemp ? { ...it, [campo]: valor } : it)))
-  }
-
-  function quitarItemDetectado(idTemp) {
-    setItemsDetectados(itemsDetectados.filter((it) => it.idTemp !== idTemp))
-  }
-
-  async function confirmarItemsDetectados() {
-    setAgregandoDetectados(true)
+  // Agrega líneas detectadas (de la foto o del XML) al borrador de la compra. Crea los productos nuevos.
+  // Devuelve la lista de ids de producto, en el mismo orden que la lista recibida.
+  async function incorporarDetectados(lista) {
     const nuevosItems = [...items]
+    const ids = []
 
-    for (const det of itemsDetectados) {
+    for (const det of lista) {
       let productoId = det.producto_id
       let nombre = det.nombre
 
@@ -621,36 +523,81 @@ export default function Compras() {
 
         if (error) {
           toast.error('Error al crear ' + det.nombre, { description: error.message })
+          ids.push(null)
           continue
         }
         productoId = nuevoProd.id
         nombre = nuevoProd.nombre
       }
+      ids.push(productoId)
+
+      const productoActual = productos.find((p) => p.id === productoId)
+      const venta = parseFloat(det.precio_venta_nuevo) || 0
+      const cambiaPrecio = !!det.cambiaPrecio && venta > 0 && productoActual && Number(productoActual.precio_venta) !== venta
 
       const existente = nuevosItems.find((i) => i.producto_id === productoId)
       if (existente) {
         existente.cantidad += Number(det.cantidad) || 1
         existente.costo_unitario = Number(det.costo_unitario) || existente.costo_unitario
+        if (cambiaPrecio) existente.precio_venta_nueva = String(venta)
       } else {
         nuevosItems.push({
           producto_id: productoId,
           nombre,
           cantidad: Number(det.cantidad) || 1,
           costo_unitario: Number(det.costo_unitario) || 0,
-          costo_anterior: (productos.find((p) => p.id === productoId)?.precio_compra) || 0,
-          precio_venta_actual: (productos.find((p) => p.id === productoId)?.precio_venta) || 0,
+          // Producto nuevo: no hay costo anterior con el que comparar (así no sale una alerta falsa de "costo subió")
+          costo_anterior: productoActual ? (productoActual.precio_compra || 0) : (Number(det.costo_unitario) || 0),
+          precio_venta_actual: productoActual ? (productoActual.precio_venta || 0) : venta,
+          precio_venta_nueva: cambiaPrecio ? String(venta) : '',
         })
       }
     }
 
     setItems(nuevosItems)
-    toast.success('Productos agregados a la compra', { description: 'Revisa la lista antes de registrar' })
+    return ids
+  }
 
-    setModalIA(false)
-    setItemsDetectados(null)
-    setArchivoIA(null)
+  // Factura XML de la SAT: llena la compra (proveedor, nota con el número de autorización y las líneas)
+  async function aplicarFacturaXml({ proveedorId: provElegido, nota: notaFactura, lineas }) {
+    if (items.length > 0 && proveedorId && provElegido && proveedorId !== provElegido) {
+      toast.error('Ya hay otra compra empezada', { description: 'Registra o vacía la compra actual antes de agregar la factura de otro proveedor.' })
+      return null
+    }
+    const detectados = lineas.map((l) => ({
+      nombre: l.nombre,
+      producto_id: l.producto_id,
+      cantidad: l.cantidad,
+      costo_unitario: l.costo_unitario,
+      precio_venta_nuevo: l.precio_venta_nuevo,
+      codigo: l.codigo || '',
+      // En productos que ya existen solo se cambia el precio de venta si tú lo escribiste distinto
+      cambiaPrecio: true,
+    }))
+    const ids = await incorporarDetectados(detectados)
+    if (provElegido) setProveedorId(provElegido)
+    setNota((n) => (n ? n + '\n' : '') + notaFactura)
+    toast.success('Factura agregada a la compra', { description: 'Revisa la lista y toca «Registrar compra».' })
     cargarDatos(true)
-    setAgregandoDetectados(false)
+    return ids
+  }
+
+  async function crearProveedorConNombre(nombre) {
+    const limpio = String(nombre || '').trim()
+    if (!limpio) return null
+    const ya = proveedores.find((p) => normalizar(p.nombre) === normalizar(limpio))
+    if (ya) {
+      toast.info('Ya existía ese proveedor', { description: ya.nombre })
+      return ya.id
+    }
+    const { data, error } = await supabase.from('proveedores').insert({ nombre: limpio }).select().single()
+    if (error) {
+      toast.error('No se pudo crear el proveedor', { description: error.message })
+      return null
+    }
+    toast.success('Proveedor creado', { description: data.nombre })
+    await cargarProveedores(true)
+    return data.id
   }
 
   async function crearProveedorRapido(e) {
@@ -751,8 +698,8 @@ export default function Compras() {
                       <Package size={18} className="text-neutral-500" />
                     )}
                   </div>
-                  <p className="text-xs font-medium text-neutral-800 line-clamp-1">{p.nombre}</p>
-                  <p className="text-[11px] text-neutral-500">Costo actual: Q{Number(p.precio_compra).toFixed(2)}</p>
+                  <p className="nombre-sm text-neutral-900 line-clamp-2">{p.nombre}</p>
+                  <p className="texto-aux text-neutral-500">Costo actual: Q{Number(p.precio_compra).toFixed(2)}</p>
                 </button>
               )
             })}
@@ -761,14 +708,16 @@ export default function Compras() {
 
         {/* FORMULARIO DE COMPRA */}
         <div className="tarjeta p-5 h-fit">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-neutral-800">Nueva compra</h2>
-            <button
-              onClick={() => setModalIA(true)}
-              className="flex items-center gap-1.5 text-xs font-medium bg-secondary-100 text-neutral-700 px-3 py-1.5 rounded-control hover:bg-secondary-200"
-            >
-              <Sparkles size={13} /> Leer factura (OCR)
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="font-semibold text-neutral-800 whitespace-nowrap">Nueva compra</h2>
+            <div className="flex flex-wrap justify-end gap-1.5">
+              <button
+                onClick={() => setModalXml(true)}
+                className="flex items-center gap-1.5 text-xs font-semibold bg-neutral-900 text-white px-3 py-1.5 rounded-control hover:bg-neutral-800"
+              >
+                <FileCode2 size={13} /> Importar factura XML
+              </button>
+            </div>
           </div>
 
           <Input
@@ -810,7 +759,7 @@ export default function Compras() {
                 return (
                   <div key={i.producto_id} className="border border-neutral-100 rounded-card p-2.5">
                     <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-semibold text-neutral-700 truncate">{i.nombre}</p>
+                      <p className="nombre-sm text-neutral-900 truncate">{i.nombre}</p>
                       <button onClick={() => quitarItem(i.producto_id)} className="text-neutral-300 hover:text-tertiary-500 shrink-0 ml-2">
                         <X size={13} />
                       </button>
@@ -1008,128 +957,15 @@ export default function Compras() {
       </div>
 
       {/* MODAL: LEER FACTURA CON IA */}
-      <Dialog open={modalIA} onOpenChange={(open) => { setModalIA(open); if (!open) { setItemsDetectados(null); setArchivoIA(null) } }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Sparkles size={16} className="text-primary-600" /> Leer factura (OCR gratuito)
-            </DialogTitle>
-          </DialogHeader>
+      <ImportarFacturaXml
+        open={modalXml}
+        onOpenChange={setModalXml}
+        productos={productos}
+        proveedores={proveedores}
+        onAplicar={aplicarFacturaXml}
+        onCrearProveedor={crearProveedorConNombre}
+      />
 
-          {!itemsDetectados ? (
-            <div className="grid gap-3 mt-2">
-              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-neutral-300 rounded-card px-4 py-8 cursor-pointer hover:border-primary-300 text-center">
-                <Upload size={24} className="text-neutral-500" />
-                <span className="text-sm text-neutral-500">
-                  {archivoIA ? archivoIA.name : 'Toma o sube una foto de la factura'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => setArchivoIA(e.target.files?.[0] || null)}
-                />
-              </label>
-              <Button
-                onClick={analizarFactura}
-                disabled={analizando || !archivoIA}
-              >
-                {analizando ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 size={15} className="animate-spin" /> Leyendo factura...
-                  </span>
-                ) : (
-                  'Analizar factura'
-                )}
-              </Button>
-              <p className="text-xs text-neutral-500 text-center">
-                Foto clara, derecha y bien iluminada = mejores resultados. Nada se guarda hasta que confirmes.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-3 mt-2">
-              <p className="text-xs text-neutral-500">
-                Revisa y corrige lo que haga falta antes de agregar — nada se ha guardado todavía
-              </p>
-
-              {itemsDetectados.map((it) => (
-                <div key={it.idTemp} className="border border-neutral-200 rounded-card p-3">
-                  <div className="flex items-start gap-2 mb-2">
-                    <Input
-                      value={it.nombre}
-                      onChange={(e) => actualizarItemDetectado(it.idTemp, 'nombre', e.target.value)}
-                      className="flex-1"
-                    />
-                    <button
-                      onClick={() => quitarItemDetectado(it.idTemp)}
-                      className="icon-btn icon-btn-danger"
-                    >
-                      <X size={15} />
-                    </button>
-                  </div>
-
-                  <span className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full mb-2 ${
-                    it.producto_id ? 'bg-primary-50 text-primary-600' : 'bg-secondary-100 text-neutral-700'
-                  }`}>
-                    {it.producto_id ? 'Producto existente' : 'Producto nuevo'}
-                  </span>
-
-                  <div className={`grid gap-2 ${it.producto_id ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                    <div>
-                      <label className="block text-[11px] text-neutral-500 mb-0.5">Cantidad</label>
-                      <input
-                        type="number"
-                        value={it.cantidad}
-                        onChange={(e) => actualizarItemDetectado(it.idTemp, 'cantidad', e.target.value)}
-                        className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-neutral-500 mb-0.5">Costo unitario</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={it.costo_unitario}
-                        onChange={(e) => actualizarItemDetectado(it.idTemp, 'costo_unitario', e.target.value)}
-                        className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
-                      />
-                    </div>
-                    {!it.producto_id && (
-                      <div>
-                        <label className="block text-[11px] text-neutral-500 mb-0.5">Precio de venta</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={it.precio_venta_nuevo}
-                          onChange={(e) => actualizarItemDetectado(it.idTemp, 'precio_venta_nuevo', e.target.value)}
-                          className="w-full text-sm border border-neutral-200 rounded-control px-2 py-1.5"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              <DialogFooter className="mt-1">
-                <Button
-                  onClick={confirmarItemsDetectados}
-                  disabled={agregandoDetectados || itemsDetectados.length === 0}
-                  className="w-full"
-                >
-                  {agregandoDetectados ? (
-                    'Agregando...'
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <Check size={15} /> Confirmar y agregar a la compra
-                    </span>
-                  )}
-                </Button>
-              </DialogFooter>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       {/* MODAL: DETALLE / EDICIÓN DE COMPRA */}
       <Dialog open={!!compraSeleccionada} onOpenChange={(open) => !open && cerrarDetalleCompra()}>

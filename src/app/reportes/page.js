@@ -365,7 +365,7 @@ export default function Reportes() {
                             const disponible = cant - dev
                             return (
                               <div key={l.detalle_id} className="flex items-center gap-2 text-sm">
-                                <span className="font-medium text-neutral-800 flex-1 min-w-0 truncate">{l.producto_nombre || '—'}</span>
+                                <span className="nombre-sm text-neutral-900 flex-1 min-w-0 truncate">{l.producto_nombre || '—'}</span>
                                 <span className="text-neutral-500 shrink-0">×{cant}</span>
                                 {dev > 0 && <span className="text-[11px] font-semibold text-tertiary-500 shrink-0">devuelto {dev}</span>}
                                 <span className="w-20 text-right font-medium text-neutral-800 shrink-0">Q{Number(l.subtotal || 0).toFixed(2)}</span>

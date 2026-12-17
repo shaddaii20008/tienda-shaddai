@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { leerTodo } from '@/lib/leerTodo'
 
 const DatosContext = createContext(null)
 
@@ -14,8 +15,11 @@ export function DatosProvider({ children }) {
 
   async function cargarProductos(forzar = false) {
     if (cargados.productos && !forzar) return
-    const { data } = await supabase
-      .from('productos').select('*, categorias(nombre, icono, color)').eq('activo', true).order('nombre')
+    // Se lee por páginas: Supabase entrega máximo 1000 filas por consulta y, si hay más productos, los demás no aparecerían.
+    const { data, error } = await leerTodo(() =>
+      supabase.from('productos').select('*, categorias(nombre, icono, color)').eq('activo', true).order('nombre').order('id')
+    )
+    if (error) return
     setProductos(data || [])
     setCargados((c) => ({ ...c, productos: true }))
   }

@@ -59,7 +59,7 @@ export default function MobileSidebar({ isOpen, onClose, userName = 'Usuario' })
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-neutral-900/25 backdrop-blur-sm z-40 md:hidden"
+            className="fixed inset-0 bg-neutral-900/30 z-40 md:hidden"
           />
           <motion.aside
             initial={{ x: '-100%' }}

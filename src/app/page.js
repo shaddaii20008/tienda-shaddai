@@ -16,6 +16,7 @@ import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
 import { ShoppingCart } from 'lucide-react'
+import { leerTodo } from '@/lib/leerTodo'
 
 function inicioDe(offsetDias = 0) {
   const d = new Date()
@@ -75,11 +76,15 @@ export default function Dashboard() {
     const inicioMesActual = inicioDeMes(0)
     const inicioMesPrevio = inicioDeMes(1)
 
-    const { data: ventas } = await supabase
-      .from('ventas')
-      .select('total, fecha')
-      .eq('anulada', false)
-      .gte('fecha', inicioMesPrevio.toISOString())
+    const { data: ventas } = await leerTodo(() =>
+      supabase
+        .from('ventas')
+        .select('total, fecha')
+        .eq('anulada', false)
+        .gte('fecha', inicioMesPrevio.toISOString())
+        .order('fecha', { ascending: false })
+        .order('id', { ascending: true })
+    )
 
     const filas = ventas || []
 
@@ -136,11 +141,15 @@ export default function Dashboard() {
     setClientesNuevosMes(countClientesMes || 0)
 
     // Ventas por categoría (mes actual)
-    const { data: reporteMes } = await supabase
-      .from('reporte_ventas')
-      .select('categoria_nombre, precio_unitario, cantidad, cantidad_devuelta')
-      .eq('anulada', false)
-      .gte('fecha', inicioMesActual.toISOString())
+    const { data: reporteMes } = await leerTodo(() =>
+      supabase
+        .from('reporte_ventas')
+        .select('categoria_nombre, precio_unitario, cantidad, cantidad_devuelta')
+        .eq('anulada', false)
+        .gte('fecha', inicioMesActual.toISOString())
+        .order('fecha', { ascending: false })
+        .order('detalle_id', { ascending: true })
+    )
 
     const porCategoria = {}
     ;(reporteMes || []).forEach((f) => {
@@ -167,8 +176,9 @@ export default function Dashboard() {
     if (config?.valor) setMetaMensual(Number(config.valor))
 
     // Valor de inventario (a costo)
-    const { data: productosActivos } = await supabase
-      .from('productos').select('precio_compra, stock').eq('activo', true)
+    const { data: productosActivos } = await leerTodo(() =>
+      supabase.from('productos').select('precio_compra, stock').eq('activo', true).order('id', { ascending: true })
+    )
     const valorCosto = (productosActivos || []).reduce(
       (s, p) => s + Number(p.precio_compra || 0) * Number(p.stock || 0), 0
     )
@@ -284,7 +294,7 @@ export default function Dashboard() {
                   >
                     {inicialDe(c.nombre)}
                   </div>
-                  <span className="flex-1 text-sm text-neutral-700 truncate">{c.nombre}</span>
+                  <span className="flex-1 nombre-sm text-neutral-900 truncate">{c.nombre}</span>
                   <span className="pildora bg-tertiary-100 text-tertiary-600">Q{Number(c.saldo_pendiente).toFixed(2)}</span>
                 </div>
               ))}

@@ -46,7 +46,7 @@ function DetalleCliente({ cliente, ventas, pagos, cargando, onCerrar, onAbono })
             {inicialDe(cliente.nombre)}
           </div>
           <div className="min-w-0">
-            <h2 className="font-display text-xl font-bold tracking-tight text-neutral-900 truncate">{cliente.nombre}</h2>
+            <h2 className="nombre-lg text-neutral-900 truncate">{cliente.nombre}</h2>
             <p className="text-sm text-neutral-600">Historial de compras a crédito</p>
           </div>
         </div>
@@ -314,8 +314,8 @@ export default function Clientes() {
                       {inicialDe(c.nombre)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="font-display font-semibold text-neutral-900 truncate">{c.nombre}</p>
-                      <p className="text-xs text-neutral-500 truncate">{c.telefono || 'Sin teléfono'}</p>
+                      <p className="nombre text-neutral-900 truncate">{c.nombre}</p>
+                      <p className="texto-aux text-neutral-500 truncate">{c.telefono || 'Sin teléfono'}</p>
                     </div>
                     {sel && esAncha ? (
                       <span className="pildora bg-neutral-900 text-white">Seleccionado</span>

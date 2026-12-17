@@ -6,9 +6,11 @@
 //   3) si nada coincide, se crea uno nuevo
 // Con { soloDatos: true } no se toca el stock: lo existente conserva su stock y lo nuevo se crea con 0.
 import { supabase } from '@/lib/supabase'
+import { normalizar } from '@/lib/buscar'
 
 export function normalizarNombre(t) {
-  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+  // Sin lo que va entre [corchetes] ni arrobas: así un nombre "limpiado" se reconoce como el mismo producto
+  return normalizar(t)
 }
 
 // Lista liviana de productos (activos y de papelera) para comparar nombres. Se puede cargar una vez y pasar en `catalogo`.

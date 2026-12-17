@@ -192,7 +192,7 @@ export default function Usuarios() {
             <div key={u.id} className="tarjeta p-5 flex items-center justify-between flex-wrap gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-neutral-800">{u.nombre}</p>
+                  <p className="nombre text-neutral-900">{u.nombre}</p>
                   {u.rol === 'dueño' && (
                     <span className="flex items-center gap-1 text-[11px] bg-primary-50 text-primary-600 rounded-full px-2 py-0.5 font-semibold">
                       <ShieldCheck size={11} /> Dueño

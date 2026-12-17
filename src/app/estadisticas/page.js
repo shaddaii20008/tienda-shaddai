@@ -347,7 +347,7 @@ export default function Estadisticas() {
                 {stats.topProductos.map((p) => (
                   <div key={p.nombre}>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="text-neutral-700 font-medium truncate">{p.nombre}</span>
+                      <span className="nombre-sm text-neutral-900 truncate">{p.nombre}</span>
                       <span className="text-neutral-500 shrink-0 ml-2">Q{p.monto.toFixed(2)} · {p.cantidad}u</span>
                     </div>
                     <div className="h-2 bg-white/80 rounded-full overflow-hidden">

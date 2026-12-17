@@ -6,31 +6,38 @@ import { supabase } from '@/lib/supabase'
 import { buscarProductoOFF } from '@/lib/buscarProductoOFF'
 import { useEsMovil } from '@/lib/useEsMovil'
 import { usePantallaChica } from '@/lib/usePantallaChica'
-import { coincide, palabras } from '@/lib/buscar'
+import { coincide, palabras, normalizar as normalizarBusqueda } from '@/lib/buscar'
+import { buscarSinCodigo } from '@/lib/parecidos'
+import { leerTodo } from '@/lib/leerTodo'
+import { useDatos } from '@/lib/DatosContext'
 import dynamic from 'next/dynamic'
 const EscanerCamara = dynamic(() => import('@/components/EscanerCamara'), { ssr: false })
 import {
-  Check, ChevronDown, ChevronUp, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, ImagePlus, PackageCheck,
+  Check, ChevronDown, ChevronUp, Globe, Search, Plus, Minus, Camera, Keyboard, Trash2, Download, Send, ClipboardList, AlertTriangle, Loader2, X, FileCode2, ImagePlus, PackageCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { useConfirmar } from '@/components/ConfirmDialog'
-import { enviarItemConteo, enviarFilasConteo } from '@/lib/conteoAInventario'
+import ImportarFacturaConteo from '@/components/ImportarFacturaConteo'
+import { enviarItemConteo, enviarFilasConteo, cargarCatalogoProductos } from '@/lib/conteoAInventario'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 
 function normalizar(texto) {
-  return (texto || '').toLowerCase().trim().replace(/\s+/g, ' ')
+  // Para detectar nombres repetidos: sin [corchetes] ni arrobas, sin tildes ni mayúsculas
+  return normalizarBusqueda(texto)
 }
 
 export default function ConteoInventario() {
   const confirmarAccion = useConfirmar()
+  const { cargarProductos } = useDatos()
   const [conteos, setConteos] = useState([])
   const [conteoActivo, setConteoActivo] = useState(null)
   const [items, setItems] = useState([])
   const [proveedores, setProveedores] = useState([])
+  const [modalFacturaXml, setModalFacturaXml] = useState(false)
   const [categorias, setCategorias] = useState([])
   // Ventana para crear una categoría / proveedor nuevo desde la tabla: { tipo: 'categoria'|'proveedor', destino: id de fila | 'masivo' }
   const [modalNuevo, setModalNuevo] = useState(null)
@@ -151,11 +158,15 @@ export default function ConteoInventario() {
   }, [])
 
   async function cargarItems(conteoId) {
-    const { data } = await supabase
-      .from('conteo_inventario_items')
-      .select('*')
-      .eq('conteo_id', conteoId)
-      .order('creado_en')
+    // Se lee por páginas: Supabase entrega máximo 1000 filas por consulta y, con más de 1000 productos en el conteo,
+    // los últimos (los más nuevos) no aparecían ni se enviaban al inventario.
+    const { data, error } = await leerTodo(() =>
+      supabase.from('conteo_inventario_items').select('*').eq('conteo_id', conteoId).order('creado_en').order('id')
+    )
+    if (error) {
+      toast.error('No se pudo leer el conteo completo', { description: error.message })
+      return
+    }
     setItems(data || [])
   }
 
@@ -422,6 +433,93 @@ export default function ConteoInventario() {
     e.target.value = ''
   }
 
+  // Si el producto que estás escaneando se parece a uno sin código (en este conteo o en el inventario), pregunta si
+  // es el mismo. Si dices que sí, se le pone el código al que ya existía y no se crea otro. Devuelve true si se unió.
+  async function unirConSinCodigo() {
+    const f = formActual
+    const codigo = f.codigo_barras
+    const filaSin = buscarSinCodigo(f.nombre, items)
+    let prodSin = null
+    if (!filaSin) {
+      const catalogo = (await cargarCatalogoProductos()).filter((p) => p.activo !== false)
+      const hallado = buscarSinCodigo(f.nombre, catalogo)
+      if (hallado) {
+        const { data } = await supabase.from('productos').select('id, nombre, codigo_barras, imagen_url, precio_compra, precio_venta, categoria_id').eq('id', hallado.id).maybeSingle()
+        prodSin = data && !data.codigo_barras ? data : null
+      }
+    }
+    const objetivo = filaSin || prodSin
+    if (!objetivo) return false
+
+    const dondeEsta = filaSin ? 'en este conteo' : 'en tu inventario'
+    const ok = await confirmarAccion({
+      titulo: '¿Es el mismo producto?',
+      mensaje: `«${f.nombre}» (código ${codigo}) se parece a «${objetivo.nombre}», que está ${dondeEsta} sin código de barras.\n\nSi es el mismo, se unen: ese producto se queda con este código y no se crea uno repetido.`,
+      textoConfirmar: 'Sí, unirlos',
+      textoCancelar: 'No, es otro',
+    })
+    if (!ok) return false
+
+    // Producto del inventario: se le guarda el código (solo si seguía sin código)
+    const guardarCodigoEnProducto = async (idProducto) => {
+      const { error } = await supabase.from('productos').update({ codigo_barras: codigo }).eq('id', idProducto).is('codigo_barras', null)
+      if (error) toast.error('No se pudo guardar el código en el inventario', { description: error.message })
+      else cargarProductos?.(true)
+    }
+
+    // ¿Ese producto del inventario ya tiene fila en este conteo? Entonces se une a esa fila
+    const filaDelProducto = prodSin ? items.find((i) => i.producto_id === prodSin.id) : null
+    const fila = filaSin || filaDelProducto
+    if (fila) {
+      const cambios = { codigo_barras: codigo }
+      const suma = Math.max(1, Number(f.cantidad) || 1)
+      cambios.cantidad = (Number(fila.cantidad) || 0) + suma
+      if (!fila.imagen_url && f.imagen_url) cambios.imagen_url = f.imagen_url
+      if ((fila.precio_compra === null || fila.precio_compra === '') && f.precio_compra !== '') cambios.precio_compra = parseFloat(f.precio_compra)
+      if ((fila.precio_venta === null || fila.precio_venta === '') && f.precio_venta !== '') cambios.precio_venta = parseFloat(f.precio_venta)
+      if (!fila.proveedor_id && f.proveedor_id) cambios.proveedor_id = f.proveedor_id
+      if (!fila.categoria_id && f.categoria_id) cambios.categoria_id = f.categoria_id
+      const { error } = await supabase.from('conteo_inventario_items').update(cambios).eq('id', fila.id)
+      if (error) {
+        toast.error('No se pudo unir', { description: error.message })
+        return true
+      }
+      setItems((prev) => prev.map((i) => (i.id === fila.id ? { ...i, ...cambios } : i)))
+      if (fila.producto_id) await guardarCodigoEnProducto(fila.producto_id)
+      toast.success('Unidos', { description: `«${fila.nombre}» ahora tiene el código ${codigo} (+${suma})` })
+    } else {
+      // Producto del inventario que todavía no está en el conteo: se crea la fila ya ligada a él
+      await guardarCodigoEnProducto(prodSin.id)
+      const { data: nuevaFila, error } = await supabase
+        .from('conteo_inventario_items')
+        .insert({
+          conteo_id: conteoActivo.id,
+          codigo_barras: codigo,
+          nombre: prodSin.nombre,
+          imagen_url: prodSin.imagen_url || f.imagen_url || null,
+          precio_compra: f.precio_compra === '' ? (prodSin.precio_compra ?? null) : parseFloat(f.precio_compra),
+          precio_venta: f.precio_venta === '' ? (prodSin.precio_venta ?? null) : parseFloat(f.precio_venta),
+          producto_id: prodSin.id,
+          proveedor_id: f.proveedor_id || null,
+          categoria_id: f.categoria_id || prodSin.categoria_id || null,
+          cantidad: f.cantidad,
+        })
+        .select()
+        .single()
+      if (error) {
+        toast.error('No se pudo agregar la fila', { description: error.message })
+        return true
+      }
+      setItems((prev) => [...prev, nuevaFila])
+      toast.success('Unidos', { description: `«${prodSin.nombre}» ahora tiene el código ${codigo}` })
+    }
+    setMostrarFormulario(false)
+    setFormActual(null)
+    setCreandoProveedor(false)
+    setNombreNuevoProveedor('')
+    return true
+  }
+
   function actualizarCampoForm(campo, valor) {
     setFormActual((f) => ({ ...f, [campo]: valor }))
   }
@@ -448,6 +546,15 @@ export default function ConteoInventario() {
       return
     }
     setGuardandoFormulario(true)
+
+    // Producto nuevo con código: ¿se parece a uno que agregaste antes SIN código? Entonces se unen (no se duplica)
+    if (formActual.codigo_barras && !formActual.producto_id) {
+      const unido = await unirConSinCodigo()
+      if (unido) {
+        setGuardandoFormulario(false)
+        return
+      }
+    }
 
     const { data: nuevaFila, error } = await supabase
       .from('conteo_inventario_items')
@@ -528,6 +635,25 @@ export default function ConteoInventario() {
     setModalNuevo(null)
     setNombreNuevo('')
     setGuardandoNuevo(false)
+  }
+
+  // Crea un proveedor con el nombre que escribas (si ya existe uno igual, usa ese) y devuelve su id
+  async function crearProveedorConNombre(nombre) {
+    const limpio = String(nombre || '').trim()
+    if (!limpio) return null
+    const ya = proveedores.find((x) => normalizar(x.nombre) === normalizar(limpio))
+    if (ya) {
+      toast.info('Ya existía ese proveedor', { description: ya.nombre })
+      return ya.id
+    }
+    const { data, error } = await supabase.from('proveedores').insert({ nombre: limpio }).select('id, nombre').single()
+    if (error) {
+      toast.error('No se pudo crear el proveedor', { description: error.message })
+      return null
+    }
+    setProveedores((arr) => [...arr, data].sort((a, b) => a.nombre.localeCompare(b.nombre)))
+    toast.success('Proveedor creado', { description: data.nombre })
+    return data.id
   }
 
   // Pone la categoría y/o el proveedor elegidos a TODAS las filas que se ven ahora mismo.
@@ -1027,7 +1153,7 @@ export default function ConteoInventario() {
                 className="w-full tarjeta p-4 flex items-center justify-between hover:border-primary-300 text-left cursor-pointer"
               >
                 <div>
-                  <p className="text-sm font-semibold text-neutral-800">{c.nombre}</p>
+                  <p className="nombre text-neutral-900">{c.nombre}</p>
                   <p className="text-xs text-neutral-500">{new Date(c.creado_en).toLocaleString('es-GT')}</p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1067,6 +1193,9 @@ export default function ConteoInventario() {
           <Button onClick={() => setModalOFF(true)} variant="outline" title="Buscar fotos y nombres de todo el conteo en Open Food Facts">
             <Globe size={16} className="mr-1.5" /> Open Food Facts
           </Button>
+          <Button onClick={() => setModalFacturaXml(true)} variant="outline" title="Actualiza el precio de compra de este conteo con facturas XML de la SAT (no agrega ni borra filas)">
+            <FileCode2 size={16} className="mr-1.5" /> Costos desde factura XML
+          </Button>
           <Button onClick={descargarExcel} variant="outline">
             <Download size={16} className="mr-1.5" /> Descargar Excel
           </Button>
@@ -1078,6 +1207,16 @@ export default function ConteoInventario() {
           </Button>
         </div>
       </div>
+
+      <ImportarFacturaConteo
+        open={modalFacturaXml}
+        onOpenChange={setModalFacturaXml}
+        items={items}
+        proveedores={proveedores}
+        onTerminado={() => cargarItems(conteoActivo.id)}
+        onCrearProveedor={crearProveedorConNombre}
+        conteoId={conteoActivo.id}
+      />
 
       {hayDuplicados && (
         <div className="flex items-center gap-2 bg-tertiary-50 text-tertiary-600 text-sm rounded-card px-4 py-2.5 mb-4">

@@ -8,6 +8,24 @@
 
 const cache = new Map()
 
+// Lo que va entre corchetes [así] NO es parte del nombre (son notas, códigos del proveedor, etc.): ni se busca ni
+// cuenta para comparar. Las arrobas (@) también se limpian: se quita el @ y lo que va pegado a él (@promo).
+// Así "Aceite Ideal 800ml [promo]" y "Aceite Ideal 800ml @x" se tratan como "Aceite Ideal 800ml".
+export function quitarMarcas(texto) {
+  return String(texto ?? '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/@\S*/g, ' ')
+}
+
+function aSimple(t) {
+  return t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
 // Pasa a minúsculas, quita tildes y signos, y deja espacios simples.
 // Guarda el resultado en memoria para que escribir en el buscador sea instantáneo
 // aunque haya miles de productos (cada nombre se limpia una sola vez).
@@ -16,12 +34,8 @@ export function normalizar(texto) {
   const t = String(texto)
   let r = cache.get(t)
   if (r === undefined) {
-    r = t
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim()
+    // Si el nombre era solo una nota entre corchetes, se usa completo para que no quede imposible de encontrar
+    r = aSimple(quitarMarcas(t)) || aSimple(t)
     if (cache.size > 50000) cache.clear()
     cache.set(t, r)
   }
