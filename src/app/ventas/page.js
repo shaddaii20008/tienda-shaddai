@@ -919,6 +919,15 @@ export default function Ventas() {
       setBusqueda('')
       return
     }
+    // Productos comunes destacados (sin código): si es lo único que coincide, Enter lo agrega
+    const comunesQueCoinciden = favoritos.filter((f) => !f.producto_id && f.nombre && coincide(texto, f.nombre))
+    if (coincidenciasPorNombre.length === 0 && comunesQueCoinciden.length === 1) {
+      const c = comunesQueCoinciden[0]
+      agregarProductoComun(c.nombre, 1, Number(c.precio) || 0)
+      toast.success('Agregado al ticket', { description: c.nombre })
+      setBusqueda('')
+      return
+    }
     if (coincidenciasPorNombre.length > 1) return // varios resultados: los eliges con clic de la lista
 
     const delConteo = sugerenciasConteoVisibles
@@ -1128,6 +1137,13 @@ export default function Ventas() {
     .map((f) => ({ fav: f, producto: f.producto_id ? productos.find((p) => p.id === f.producto_id) : null }))
     .filter((d) => d.producto || (!d.fav.producto_id && d.fav.nombre))
 
+  // Al buscar, las tarjetas destacadas (incluidos los productos comunes) también se filtran con lo que escribes
+  const textoDestacados = busquedaDiferida.trim()
+  const destacadosVisibles = textoDestacados
+    ? destacados.filter(({ fav, producto }) => coincide(textoDestacados, producto ? producto.nombre : fav.nombre, producto?.categorias?.nombre))
+    : destacados
+  const mostrarRecarga = !textoDestacados || coincide(textoDestacados, 'recarga claro tigo paquetes')
+
   // Unidades de cada producto que ya están en el ticket de la caja activa
   const enTicketPorProducto = {}
   ticketActivo.carrito.forEach((item) => {
@@ -1172,10 +1188,11 @@ export default function Ventas() {
         </div>
 
         {/* DESTACADOS — tarjetas de acceso rápido (se marcan con la estrella de la lista) */}
-        {(
+        {(mostrarRecarga || destacadosVisibles.length > 0) && (
           <div className="mb-1 md:mb-4">
             <div className="grid grid-cols-2 gap-2  md:flex md:gap-3 md:overflow-x-auto pb-1.5 pt-2 md:snap-x [&>*:last-child:nth-child(odd)]:col-span-2">
               {/* Tarjeta fija: siempre primera, no se puede quitar */}
+              {mostrarRecarga && (
               <button
                 type="button"
                 onClick={() => setRecargaAbierta(true)}
@@ -1190,7 +1207,8 @@ export default function Ventas() {
                   <p className="text-xs text-neutral-600 mt-0.5 hidden">Claro · Tigo · paquetes</p>
                 </div>
               </button>
-              {destacados.map(({ fav, producto }) => {
+              )}
+              {destacadosVisibles.map(({ fav, producto }) => {
                 const nombre = producto ? producto.nombre : fav.nombre
                 const precio = producto ? Number(producto.precio_venta) : Number(fav.precio)
                 const enTicket = producto ? (enTicketPorProducto[producto.id] || 0) : 0

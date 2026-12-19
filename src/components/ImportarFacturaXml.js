@@ -452,6 +452,7 @@ export default function ImportarFacturaXml({ open, onOpenChange, productos, prov
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <label className="text-[11px] text-neutral-500">Código de barras (opcional)</label>
                         <Input
+                          data-codigo
                           className="w-44"
                           inputMode="numeric"
                           placeholder="si lo tienes a mano"

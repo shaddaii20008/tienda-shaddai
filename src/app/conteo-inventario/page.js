@@ -788,6 +788,11 @@ export default function ConteoInventario() {
   }
 
   async function guardarCampo(id, campo, valor) {
+    // Cantidades y precios nunca pueden ser negativos
+    if (['cantidad', 'precio_compra', 'precio_venta'].includes(campo) && Number(valor) < 0) {
+      toast.error('No se permiten valores negativos')
+      return
+    }
     const { error } = await supabase.from('conteo_inventario_items').update({ [campo]: valor }).eq('id', id)
     if (error) toast.error('No se pudo guardar el cambio', { description: error.message })
   }
@@ -1427,6 +1432,7 @@ export default function ConteoInventario() {
                     <div className="col-span-2">
                       <label className="block text-[11px] font-medium text-neutral-500 mb-0.5">Código de barras</label>
                       <input
+                        data-codigo
                         inputMode="numeric"
                         value={i.codigo_barras || ''}
                         onChange={(e) => actualizarCampoLocal(i.id, 'codigo_barras', e.target.value)}
@@ -1607,6 +1613,7 @@ export default function ConteoInventario() {
                   </td>
                   <td className="p-1.5">
                     <input
+                      data-codigo
                       value={i.codigo_barras || ''}
                       onChange={(e) => actualizarCampoLocal(i.id, 'codigo_barras', e.target.value)}
                       onBlur={(e) => guardarCampo(i.id, 'codigo_barras', e.target.value)}

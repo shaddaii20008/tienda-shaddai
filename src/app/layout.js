@@ -4,6 +4,7 @@ import { DatosProvider } from '@/lib/DatosContext'
 import { Toaster } from 'sonner'
 import { Work_Sans, Space_Grotesk, JetBrains_Mono, Inter } from 'next/font/google'
 import { ConfirmProvider } from '@/components/ConfirmDialog'
+import ComportamientoCampos from '@/components/ComportamientoCampos'
 
 // Estilo Aura Glass: Work Sans para el texto, Space Grotesk para títulos, cifras y botones, JetBrains Mono para códigos.
 const work = Work_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-work' })
@@ -22,6 +23,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="es" className={`${work.variable} ${space.variable} ${mono.variable} ${inter.variable}`}>
       <body>
+        <ComportamientoCampos />
         <DatosProvider>
           <ConfirmProvider>
             <AppShell>{children}</AppShell>

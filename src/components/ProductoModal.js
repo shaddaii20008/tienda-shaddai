@@ -146,6 +146,10 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
   async function guardar(e) {
     e.preventDefault()
     if (!form.nombre.trim()) { toast.error('Escribe el nombre del producto'); return }
+    if ([form.precio_compra, form.precio_venta, form.stock, form.stock_minimo].some((v) => parseFloat(v) < 0)) {
+      toast.error('No se permiten precios ni cantidades negativas')
+      return
+    }
     setGuardando(true)
     const eraNuevo = !editandoId
     const payload = {
@@ -260,6 +264,7 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
                     <Campo label="Código de barras">
                       <div className="flex gap-2">
                         <Input
+                          data-codigo
                           value={form.codigo_barras}
                           onChange={(e) => cambiar('codigo_barras', e.target.value)}
                           onBlur={autocompletarDesdeCodigo}
