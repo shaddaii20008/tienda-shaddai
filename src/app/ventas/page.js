@@ -433,10 +433,16 @@ export default function Ventas() {
     return null
   }
 
+  // El Enter que manda el escáner al terminar de leer no debe elegir solo "Individual" en la ventana de presentación:
+  // los clics (o Enter) en los primeros instantes después de abrirla se ignoran.
+  const presentacionAbiertaEn = useRef(0)
+  const presentacionRecienAbierta = () => Date.now() - presentacionAbiertaEn.current < 700
+
   function agregarAlCarrito(producto, cantidad = 1) {
     const combosDelProducto = combosPorProducto[producto.id]
     if (combosDelProducto && combosDelProducto.length > 0) {
       setCantidadPendiente(cantidad)
+      presentacionAbiertaEn.current = Date.now()
       setProductoConCombos(producto)
       return
     }
@@ -1805,7 +1811,7 @@ Sin resultados{busquedaCliente.trim() ? ` para "${busquedaCliente.trim()}"` : ''
           </DialogHeader>
           <div className="grid gap-2 mt-1">
             <button
-              onClick={() => { agregarUnidadIndividual(productoConCombos, cantidadPendiente); setProductoConCombos(null) }}
+              onClick={() => { if (presentacionRecienAbierta()) return; agregarUnidadIndividual(productoConCombos, cantidadPendiente); setProductoConCombos(null) }}
               className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-card px-4 py-3 text-left transition-colors"
             >
               <span className="text-sm font-medium text-neutral-800">Individual</span>
@@ -1814,7 +1820,7 @@ Sin resultados{busquedaCliente.trim() ? ` para "${busquedaCliente.trim()}"` : ''
             {(combosPorProducto[productoConCombos?.id] || []).map((combo) => (
               <button
                 key={combo.id}
-                onClick={() => agregarCombo(productoConCombos, combo, cantidadPendiente)}
+                onClick={() => { if (presentacionRecienAbierta()) return; agregarCombo(productoConCombos, combo, cantidadPendiente) }}
                 className="flex items-center justify-between bg-neutral-50 hover:bg-neutral-100 rounded-card px-4 py-3 text-left transition-colors"
               >
                 <span className="text-sm font-medium text-neutral-800">{combo.nombre} <span className="text-neutral-500 font-normal">({combo.cantidad_base} unid.)</span></span>

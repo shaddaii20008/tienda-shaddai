@@ -237,7 +237,19 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
             <DialogTitle>{editandoId ? 'Editar producto' : 'Nuevo producto'}</DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={guardar} className="grid grid-cols-1 gap-5 min-w-0">
+          <form
+            onSubmit={guardar}
+            onKeyDown={(e) => {
+              // Los escáneres mandan Enter (a veces dos) al terminar de leer: eso NO debe guardar ni cerrar el producto.
+              // Se guarda solo con el botón. Dentro de los combos, Enter agrega el combo.
+              if (e.key !== 'Enter') return
+              const el = e.target
+              if (el.tagName === 'TEXTAREA' || el.tagName === 'BUTTON') return
+              e.preventDefault()
+              if (el.closest?.('[data-combos]')) agregarCombo()
+            }}
+            className="grid grid-cols-1 gap-5 min-w-0"
+          >
             <Seccion titulo="Información general">
               <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-start">
                 <div className="grid grid-cols-1 gap-3 min-w-0">
@@ -380,11 +392,11 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
                           ))}
                         </div>
                       )}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div data-combos className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <Input placeholder="Nombre" value={nuevoCombo.nombre} onChange={(e) => setNuevoCombo({ ...nuevoCombo, nombre: e.target.value })} className="col-span-2 sm:col-span-1" />
                         <Input type="number" placeholder="Cant. base" value={nuevoCombo.cantidad} onChange={(e) => setNuevoCombo({ ...nuevoCombo, cantidad: e.target.value })} />
                         <Input type="number" step="0.01" placeholder="Precio Q" value={nuevoCombo.precio} onChange={(e) => setNuevoCombo({ ...nuevoCombo, precio: e.target.value })} />
-                        <Input placeholder="Código del paquete" value={nuevoCombo.codigo} onChange={(e) => setNuevoCombo({ ...nuevoCombo, codigo: e.target.value })} />
+                        <Input placeholder="Código del paquete (opcional)" value={nuevoCombo.codigo} onChange={(e) => setNuevoCombo({ ...nuevoCombo, codigo: e.target.value })} />
                       </div>
                       <Button type="button" onClick={agregarCombo} variant="outline" size="sm" className="justify-self-start">
                         <Plus size={14} /> Agregar combo

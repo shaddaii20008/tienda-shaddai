@@ -25,6 +25,17 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 
+// Columnas que se pueden filtrar para ver las filas que las tienen vacías
+const sinValor = (v) => v === null || v === undefined || String(v).trim() === '' || Number(v) === 0
+const COLUMNAS_VACIAS = {
+  codigo: { etiqueta: 'Sin código', vacio: (i) => !String(i.codigo_barras || '').trim() },
+  nombre: { etiqueta: 'Sin nombre', vacio: (i) => !String(i.nombre || '').trim() },
+  proveedor: { etiqueta: 'Sin proveedor', vacio: (i) => !i.proveedor_id },
+  compra: { etiqueta: 'Sin compra', vacio: (i) => sinValor(i.precio_compra) },
+  venta: { etiqueta: 'Sin venta', vacio: (i) => sinValor(i.precio_venta) },
+  cantidad: { etiqueta: 'Cantidad 0', vacio: (i) => sinValor(i.cantidad) },
+}
+
 function normalizar(texto) {
   // Para detectar nombres repetidos: sin [corchetes] ni arrobas, sin tildes ni mayúsculas
   return normalizarBusqueda(texto)
@@ -106,6 +117,7 @@ export default function ConteoInventario() {
   const [busquedaFilas, setBusquedaFilas] = useState('') // buscador de la tabla del conteo
   const [soloRepetidos, setSoloRepetidos] = useState(false)
   const [soloSinFoto, setSoloSinFoto] = useState(false)
+  const [vacios, setVacios] = useState([]) // columnas que se quieren ver VACÍAS (se combinan: la fila debe estar vacía en todas)
 
   // ===== BUSCAR FOTOS / DATOS EN OPEN FOOD FACTS (todo el conteo, sin tocar el inventario) =====
   const [modalOFF, setModalOFF] = useState(false)
@@ -824,14 +836,20 @@ export default function ConteoInventario() {
     proveedores.forEach((p) => { m[p.id] = p.nombre })
     return m
   }, [proveedores])
-  const firmaFiltros = `${busquedaDiferida}|${soloRepetidos}|${soloSinFoto}|${soloSinCategoria}`
+  const conteoVacios = useMemo(() => {
+    const r = {}
+    Object.keys(COLUMNAS_VACIAS).forEach((k) => { r[k] = items.filter((i) => COLUMNAS_VACIAS[k].vacio(i)).length })
+    return r
+  }, [items])
+  const firmaFiltros = `${busquedaDiferida}|${soloRepetidos}|${soloSinFoto}|${soloSinCategoria}|${vacios.join(',')}`
   const filasMovilVisibles = limiteMovil.firma === firmaFiltros ? limiteMovil.n : 50
-  const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos || soloSinFoto || soloSinCategoria
+  const hayFiltroFilas = palabrasFilas.length > 0 || soloRepetidos || soloSinFoto || soloSinCategoria || vacios.length > 0
   const itemsVisibles = hayFiltroFilas
     ? items.filter((i) => {
         if (i.id === filaEditando) return true
         if (soloSinFoto && i.imagen_url) return false
         if (soloSinCategoria && i.categoria_id) return false
+        if (vacios.some((k) => !COLUMNAS_VACIAS[k].vacio(i))) return false
         if (soloRepetidos) {
           const rep = (i.codigo_barras && codigosDuplicados.has(i.codigo_barras)) || (i.nombre && nombresDuplicados.has(normalizar(i.nombre)))
           if (!rep) return false
@@ -1273,6 +1291,17 @@ export default function ConteoInventario() {
         >
           Sin foto
         </button>
+        {Object.entries(COLUMNAS_VACIAS).map(([k, c]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setVacios((v) => (v.includes(k) ? v.filter((x) => x !== k) : [...v, k]))}
+            className={`chip ${vacios.includes(k) ? 'chip-on' : 'chip-off'}`}
+            title={`Ver solo las filas con la columna vacía (${conteoVacios[k]} en total). Puedes marcar varias.`}
+          >
+            {c.etiqueta} ({conteoVacios[k]})
+          </button>
+        ))}
         {hayDuplicados && (
           <button
             type="button"

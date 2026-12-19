@@ -7,6 +7,7 @@
 // Con { soloDatos: true } no se toca el stock: lo existente conserva su stock y lo nuevo se crea con 0.
 import { supabase } from '@/lib/supabase'
 import { normalizar } from '@/lib/buscar'
+import { nombresPosiblementeIguales } from '@/lib/parecidos'
 
 export function normalizarNombre(t) {
   // Sin lo que va entre [corchetes] ni arrobas: así un nombre "limpiado" se reconoce como el mismo producto
@@ -27,11 +28,13 @@ export async function cargarCatalogoProductos() {
   return todos
 }
 
-// Dos nombres son compatibles si son iguales o uno contiene al otro (ignorando mayúsculas, tildes y signos).
+// Dos nombres son compatibles si son iguales, uno contiene al otro o comparten una palabra propia (ignorando mayúsculas, tildes y signos).
 function nombresCompatibles(a, b) {
   const x = normalizarNombre(a), y = normalizarNombre(b)
   if (!x || !y) return true
-  return x === y || x.includes(y) || y.includes(x)
+  if (x === y || x.includes(y) || y.includes(x)) return true
+  // Mismo código con nombres escritos distinto (otro orden, "botella", "(355ml)", "Nacho"...): basta una palabra propia en común
+  return nombresPosiblementeIguales(a, b)
 }
 
 // Devuelve { estado: 'actualizado' | 'creado' | 'omitido' | 'conflicto' | 'error', mensaje, productoId, reactivado, aviso }

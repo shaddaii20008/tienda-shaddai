@@ -131,3 +131,21 @@ export function buscarSinCodigo(nombre, lista) {
   const r = buscarParecidos(nombre, sin, 'nombre', 1)
   return r.length > 0 && r[0].nivel !== 'dudoso' ? r[0].item : null
 }
+
+// ¿Estos dos nombres pueden ser del MISMO producto? Es una prueba "amplia" para cuando el código de barras ya coincide:
+// basta con compartir una palabra propia (marca o sabor), aunque el orden, el tamaño o las palabras de más cambien.
+// Solo dice que NO si no comparten nada (ej. "Aceite Ideal" contra "Detergente Rey"), que suele ser un código mal puesto.
+const GENERICAS = new Set([
+  'vidrio', 'lata', 'plastico', 'grande', 'pequeno', 'pequena', 'mini', 'original', 'sabor', 'tamano', 'familiar',
+  'individual', 'bolsa', 'bolsita', 'frasco', 'unidad', 'nuevo', 'nueva', 'clasico', 'clasica', 'normal', 'light',
+])
+export function nombresPosiblementeIguales(a, b) {
+  const A = analizarNombre(a)
+  const B = analizarNombre(b)
+  if (A.palabras.length === 0 || B.palabras.length === 0) return true
+  const fuertes = (arr) => arr.filter((w) => w.length >= 4 && !GENERICAS.has(w))
+  const fa = fuertes(A.palabras)
+  const fb = fuertes(B.palabras)
+  if (fa.length === 0 || fb.length === 0) return true // nombres muy cortos: no se puede afirmar que sean distintos
+  return fa.some((w) => fb.some((x) => mismaPalabra(w, x)))
+}
