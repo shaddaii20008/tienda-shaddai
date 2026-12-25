@@ -9,7 +9,7 @@
   - onGuardado(producto): se llama después de guardar
   Renderizarlo solo cuando se necesite (con key) para que cada apertura empiece limpia.
 */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useDatos } from '@/lib/DatosContext'
@@ -43,6 +43,8 @@ function Seccion({ titulo, children }) {
 }
 
 export default function ProductoModal({ producto = null, inicial = null, onCerrar, onGuardado }) {
+  const abiertoEn = useRef(0)
+  useEffect(() => { abiertoEn.current = Date.now() }, [])
   const { categorias, cargarCategorias, proveedores, cargarProveedores, cargarProductos, productos } = useDatos()
   const confirmarAccion = useConfirmar()
 
@@ -235,8 +237,15 @@ export default function ProductoModal({ producto = null, inicial = null, onCerra
 
   return (
     <>
-      <Dialog open onOpenChange={(abierto) => !abierto && onCerrar()}>
-        <DialogContent size="lg" onInteractOutside={(e) => e.preventDefault()}>
+      <Dialog open onOpenChange={(abierto) => { if (!abierto && Date.now() - abiertoEn.current > 500) onCerrar() }}>
+        <DialogContent
+          size="lg"
+          onInteractOutside={(e) => e.preventDefault()}
+          onKeyDownCapture={(e) => {
+            // El escáner manda Enter justo al abrirse el producto: se ignora en cualquier botón o campo durante el primer segundo
+            if (e.key === 'Enter' && Date.now() - abiertoEn.current < 1000) { e.preventDefault(); e.stopPropagation() }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{editandoId ? 'Editar producto' : 'Nuevo producto'}</DialogTitle>
           </DialogHeader>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useDeferredValue } from 'react'
+import { useState, useEffect, useDeferredValue, useRef } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { coincide, palabras } from '@/lib/buscar'
@@ -87,6 +87,8 @@ export default function Inventario() {
   const [resultadoOFF, setResultadoOFF] = useState(null)
 
   const [modalProducto, setModalProducto] = useState(null) // { producto, inicial, k }
+  const enterEnCursoRef = useRef(false)
+  const ultimoEnterRef = useRef({ texto: '', t: 0 })
   const [modalEscaneo, setModalEscaneo] = useState(false)
   const [codigoEscaneado, setCodigoEscaneado] = useState('')
   const [buscandoApi, setBuscandoApi] = useState(false)
@@ -211,7 +213,24 @@ export default function Inventario() {
   // Se dispara al presionar Enter en el buscador principal: si no hay
   // ningún producto que coincida (ni por nombre ni por código), asume
   // que es un código nuevo y dispara la búsqueda automática.
+  // Los escáneres mandan Enter dos veces (o muy seguidos). Sin este candado el segundo Enter volvía a abrir el
+  // producto mientras el primero aún consultaba la base: el modal se abría, se reiniciaba y parecía que se cerraba.
   async function manejarEnterBusqueda() {
+    const texto = busqueda.trim()
+    if (!texto) return
+    const ahora = Date.now()
+    if (enterEnCursoRef.current) return
+    if (ultimoEnterRef.current.texto === texto && ahora - ultimoEnterRef.current.t < 1500) return
+    ultimoEnterRef.current = { texto, t: ahora }
+    enterEnCursoRef.current = true
+    try {
+      await procesarEnterBusqueda()
+    } finally {
+      enterEnCursoRef.current = false
+    }
+  }
+
+  async function procesarEnterBusqueda() {
     const texto = busqueda.trim()
     if (!texto) return
 

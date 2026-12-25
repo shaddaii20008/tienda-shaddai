@@ -42,7 +42,10 @@ export default function ComportamientoCampos() {
       const el = e.target
       if (esCampoNumero(el) && el.getAttribute('type') === 'number' && el.min === '') el.min = '0'
       if (!esCampoCodigo(el)) return
-      el.dataset.usado = '1'
+      // OJO: aqui NO se marca como "usado". Si el foco llega con la primera tecla del escaner (Ventas enfoca el
+      // buscador al detectar la primera tecla), marcarlo hacia que la segunda tecla borrara la primera.
+      // Basta con seleccionar: lo que escribas o escanees reemplaza el contenido anterior.
+      delete el.dataset.usado
       recienEnfocado = el
       try { el.select() } catch {}
     }
@@ -72,6 +75,10 @@ export default function ComportamientoCampos() {
       if (!esCampoCodigo(el)) return
       if (e.key === 'Enter') {
         el.dataset.usado = '1'
+        // CAUSA REAL de "se abre el producto y se cierra / se guarda solo": al dar Enter en el buscador la pantalla abre una
+        // ventana y el cursor salta a su primer campo; el navegador entonces termina ese mismo Enter ahi y "envia" el formulario.
+        // Cancelando la accion por defecto del Enter en buscadores/codigos (los handlers de cada pantalla siguen funcionando).
+        if (!el.form) e.preventDefault()
         return
       }
       const imprimible = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey

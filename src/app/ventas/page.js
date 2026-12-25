@@ -360,6 +360,21 @@ export default function Ventas() {
         }
       }
 
+      // «−» (también el − del teclado numérico): quita 1 al último producto que se agregó. Si era la última unidad, pide confirmar.
+      if (e.key === '-' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const enBuscadorVacio = document.activeElement === inputBusquedaRef.current && !inputBusquedaRef.current?.value
+        const ventanaAbierta = !!document.querySelector('[role="dialog"][data-state="open"]')
+        if ((!enCampoTexto || enBuscadorVacio) && !ventanaAbierta) {
+          const carrito = ticketActivo.carrito
+          const objetivo = carrito.find((it) => it.idCarrito === ultimoAgregadoRef.current) || carrito[carrito.length - 1]
+          if (objetivo) {
+            e.preventDefault()
+            cambiarCantidad(objetivo.idCarrito, -1)
+          }
+          return
+        }
+      }
+
       // "/" enfoca el buscador, solo si no estás ya escribiendo en otro campo
       if (e.key === '/' && !enCampoTexto) {
         e.preventDefault()
@@ -454,9 +469,10 @@ export default function Ventas() {
     const idNuevo = idUnico()
     ultimoAgregadoRef.current = existe ? existe.idCarrito : idNuevo
     const nuevoCarrito = existe
-      ? ticketActivo.carrito.map((item) =>
-          item.producto_id === producto.id && !item.comboId ? { ...item, cantidad: item.cantidad + cantidad } : item
-        )
+      ? [
+          ...ticketActivo.carrito.filter((item) => item !== existe),
+          { ...existe, cantidad: existe.cantidad + cantidad }, // el que acabas de tocar pasa a ser el mas reciente (sale arriba)
+        ]
       : [...ticketActivo.carrito, {
           idCarrito: idNuevo,
           producto_id: producto.id,
@@ -472,9 +488,10 @@ export default function Ventas() {
     const idNuevo = idUnico()
     ultimoAgregadoRef.current = existe ? existe.idCarrito : idNuevo
     const nuevoCarrito = existe
-      ? ticketActivo.carrito.map((item) =>
-          item.comboId === combo.id ? { ...item, cantidad: item.cantidad + cantidad } : item
-        )
+      ? [
+          ...ticketActivo.carrito.filter((item) => item !== existe),
+          { ...existe, cantidad: existe.cantidad + cantidad },
+        ]
       : [...ticketActivo.carrito, {
           idCarrito: idNuevo,
           producto_id: producto.id,
@@ -541,11 +558,26 @@ export default function Ventas() {
     toast.success(`${seleccion.length} producto(s) agregado(s) al ticket`)
   }
 
-  function cambiarCantidad(idCarrito, delta) {
-    const nuevoCarrito = ticketActivo.carrito
-      .map((item) => (item.idCarrito === idCarrito ? { ...item, cantidad: item.cantidad + delta } : item))
-      .filter((item) => item.cantidad > 0)
-    actualizarTicketActivo({ carrito: nuevoCarrito })
+  // Suma o resta unidades. Si al restar se quita el producto del ticket (era la ultima unidad), pide confirmacion.
+  async function cambiarCantidad(idCarrito, delta) {
+    const actual = ticketActivo.carrito.find((item) => item.idCarrito === idCarrito)
+    if (!actual) return
+    if (actual.cantidad + delta <= 0) {
+      const ok = await confirmarAccion({
+        titulo: '¿Quitar del ticket?',
+        mensaje: `Es la última unidad de «${actual.nombre}». Se quita del ticket.`,
+        peligro: true,
+        textoConfirmar: 'Quitar',
+      })
+      if (!ok) return
+    }
+    const idTicket = ticketActivoId
+    setTickets((previos) => previos.map((t) => t.id !== idTicket ? t : {
+      ...t,
+      carrito: t.carrito
+        .map((item) => (item.idCarrito === idCarrito ? { ...item, cantidad: item.cantidad + delta } : item))
+        .filter((item) => item.cantidad > 0),
+    }))
   }
 
   // Escribir la cantidad directamente (por ejemplo 12). Un campo vacío mientras se escribe no cambia nada.
@@ -1527,7 +1559,7 @@ export default function Ventas() {
           <p className="text-sm text-neutral-500 py-8 text-center flex-1 flex items-center justify-center">Agrega productos para empezar</p>
         ) : (
           <div className="space-y-4 mb-5 flex-1 overflow-y-auto min-h-0">
-            {ticketActivo.carrito.map((item) => {
+            {[...ticketActivo.carrito].reverse().map((item) => {
               const productoActual = item.producto_id ? productos.find((p) => p.id === item.producto_id) : null
               const sinStock = productoActual && productoActual.stock <= 0
               return (
@@ -1593,7 +1625,7 @@ export default function Ventas() {
 
         {ticketActivo.carrito.length > 0 && (
           <p className="text-[11px] text-neutral-500 text-center shrink-0 mb-1.5 max-md:hidden">
-            Tecla <kbd className="font-mono font-bold">+</kbd> suma 1 al último producto · <kbd className="font-mono font-bold">F12</kbd> cobra
+            Teclas <kbd className="font-mono font-bold">+</kbd> / <kbd className="font-mono font-bold">−</kbd> suman o quitan 1 al último producto · <kbd className="font-mono font-bold">F12</kbd> cobra
           </p>
         )}
         <Button
