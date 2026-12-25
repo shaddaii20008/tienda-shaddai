@@ -1,130 +1,117 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
+// Vercel: esta ruta puede tardar hasta 60 s (cada llamada es una tanda chica, normalmente tarda 3-8 s)
+export const maxDuration = 60
+
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 )
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY
-const MODELO = 'gemini-3.5-flash'
-const TAMANO_TANDA = 15 // productos por llamada a Gemini, para que nunca se corte la respuesta
+// Primero el modelo rápido; si falla, el más inteligente.
+const MODELOS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash']
+const MAX_PRODUCTOS_POR_LLAMADA = 60
 
-async function pedirTandaAGemini(productos, categoriasExistentes) {
-  const listaCategorias = categoriasExistentes.map((c) => `- ${c.nombre} (id: ${c.id})`).join('\n')
-  const listaProductos = productos
-    .map((p) => `- ${p.nombre} | compra: Q${p.precio_compra ?? '?'} | venta: Q${p.precio_venta ?? '?'} (id: ${p.id})`)
-    .join('\n')
-
-  const prompt = `Eres un asistente que organiza el inventario de una tienda de barrio en Guatemala.
-
-CATEGORÍAS QUE YA EXISTEN:
-${listaCategorias || '(ninguna todavía)'}
-
-PRODUCTOS SIN CATEGORÍA A CLASIFICAR (con su precio de compra y venta, como pista extra):
-${listaProductos}
-
-Para CADA UNO de los productos de la lista (todos, sin excepción), decide:
-- Si encaja bien en una categoría existente, usa esa (con su id exacto).
-- Si NINGUNA categoría existente encaja bien, sugiere un nombre de categoría NUEVA, corta y clara (ej. "Lácteos", "Bebidas", "Limpieza").
-- Agrupa productos parecidos bajo el mismo nombre de categoría nueva si aplica.
-- Nunca dejes un producto sin categoria_id_existente NI categoria_nueva_sugerida — siempre debes proponer algo, aunque sea tu mejor intento con la información que tienes.
-
-Responde ÚNICAMENTE con un JSON válido (sin texto extra, sin \`\`\`), con exactamente ${productos.length} elementos, uno por cada producto de la lista, en este formato:
-[
-  { "producto_id": "...", "producto_nombre": "...", "categoria_id_existente": "id-o-null", "categoria_nueva_sugerida": "nombre-o-null" }
-]`
-
+async function llamarGemini(modelo, prompt) {
   const controlador = new AbortController()
-  const limiteTiempo = setTimeout(() => controlador.abort(), 25000)
-
-  let respuestaGemini
+  const limite = setTimeout(() => controlador.abort(), 40000)
   try {
-    respuestaGemini = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent?key=${GEMINI_API_KEY}`,
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+        }),
         signal: controlador.signal,
       }
     )
-  } catch (errorFetch) {
-    clearTimeout(limiteTiempo)
-    throw new Error(errorFetch.name === 'AbortError' ? 'Gemini tardó demasiado en responder' : errorFetch.message)
+    const data = await resp.json()
+    if (!resp.ok) throw new Error(`${modelo}: ${data?.error?.message || resp.status}`)
+    const texto = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
+    if (!texto) throw new Error(`${modelo}: respuesta vacía`)
+    const limpio = texto.replace(/```json|```/g, '').trim()
+    const lista = JSON.parse(limpio)
+    if (!Array.isArray(lista)) throw new Error(`${modelo}: formato inesperado`)
+    return lista
+  } catch (e) {
+    throw new Error(e.name === 'AbortError' ? `${modelo}: tardó demasiado` : e.message)
+  } finally {
+    clearTimeout(limite)
   }
-  clearTimeout(limiteTiempo)
-
-  const data = await respuestaGemini.json()
-  if (!respuestaGemini.ok) {
-    throw new Error('Gemini devolvió un error: ' + (data?.error?.message || respuestaGemini.status))
-  }
-
-  const textoJSON = data?.candidates?.[0]?.content?.parts?.[0]?.text
-  if (!textoJSON) throw new Error('La IA no devolvió una respuesta válida')
-
-  const limpio = textoJSON.replace(/```json|```/g, '').trim()
-  return JSON.parse(limpio)
 }
 
 export async function POST(request) {
   try {
-    const { data: productosSinCategoria, error: errorProds } = await supabaseAdmin
-      .from('productos')
-      .select('id, nombre, precio_compra, precio_venta')
-      .is('categoria_id', null)
-      .eq('activo', true)
+    // Solo usuarios con sesión iniciada
+    const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+    if (!token) return NextResponse.json({ error: 'Sin sesión' }, { status: 401 })
+    const { data: usuario } = await supabaseAdmin.auth.getUser(token)
+    if (!usuario?.user) return NextResponse.json({ error: 'Sesión no válida' }, { status: 401 })
 
-    if (errorProds) return NextResponse.json({ error: errorProds.message }, { status: 500 })
+    if (!GEMINI_API_KEY) return NextResponse.json({ error: 'Falta GEMINI_API_KEY en Vercel' }, { status: 500 })
 
-    if (!productosSinCategoria || productosSinCategoria.length === 0) {
-      return NextResponse.json({ sugerencias: [], mensaje: 'No tienes productos sin categoría.' })
+    const { productos, categorias, nuevasYaPropuestas } = await request.json()
+    if (!Array.isArray(productos) || productos.length === 0) return NextResponse.json({ resultados: [] })
+    if (productos.length > MAX_PRODUCTOS_POR_LLAMADA) {
+      return NextResponse.json({ error: `Máximo ${MAX_PRODUCTOS_POR_LLAMADA} productos por llamada` }, { status: 400 })
     }
+    const cats = Array.isArray(categorias) ? categorias : []
+    const idsValidos = new Set(cats.map((c) => c.id))
 
-    const { data: categoriasExistentes } = await supabaseAdmin
-      .from('categorias')
-      .select('id, nombre')
-      .order('nombre')
+    // Números cortos en vez de ids largos: la IA responde mucho más rápido
+    const listaCategorias = cats.map((c, k) => `${k + 1}. ${c.nombre}`).join('\n')
+    const listaProductos = productos
+      .map((p, k) => `${k + 1}. ${p.nombre}${p.pv ? ` (Q${p.pv})` : ''}`)
+      .join('\n')
+    const nuevas = Array.isArray(nuevasYaPropuestas) && nuevasYaPropuestas.length
+      ? `\nCATEGORÍAS NUEVAS YA PROPUESTAS (si encajan, reutiliza EXACTAMENTE el mismo nombre):\n${nuevasYaPropuestas.slice(0, 40).map((n) => `- ${n}`).join('\n')}\n`
+      : ''
 
-    // Partir en tandas para que Gemini nunca se quede corto de respuesta
-    const tandas = []
-    for (let i = 0; i < productosSinCategoria.length; i += TAMANO_TANDA) {
-      tandas.push(productosSinCategoria.slice(i, i + TAMANO_TANDA))
-    }
+    const prompt = `Clasificas productos de una tienda de barrio en Guatemala.
 
-    let todasLasSugerencias = []
-    let tandasFallidas = 0
+CATEGORÍAS EXISTENTES (usa su número):
+${listaCategorias || '(ninguna todavía)'}
+${nuevas}
+PRODUCTOS A CLASIFICAR:
+${listaProductos}
+
+Para CADA producto (todos, ninguno sin respuesta):
+- Si encaja en una categoría existente, responde su número en "c".
+- Si ninguna encaja, responde en "n" un nombre corto de categoría nueva (ej. "Lácteos", "Bebidas", "Limpieza", "Snacks") y "c" null.
+Responde SOLO un arreglo JSON, un elemento por producto, así:
+[{"i":1,"c":3,"n":null},{"i":2,"c":null,"n":"Snacks"}]`
+
+    let lista = null
     let ultimoError = ''
-    for (const tanda of tandas) {
+    for (const modelo of MODELOS) {
       try {
-        const resultado = await pedirTandaAGemini(tanda, categoriasExistentes || [])
-        todasLasSugerencias = todasLasSugerencias.concat(resultado)
-      } catch (errorTanda) {
-        console.error('Error en una tanda:', errorTanda.message)
-        tandasFallidas++
-        ultimoError = errorTanda.message
-        // Si una tanda falla, igual seguimos con las demás — no se pierde todo el proceso
+        lista = await llamarGemini(modelo, prompt)
+        break
+      } catch (e) {
+        ultimoError = e.message
+        console.error('Sugerir categorías:', e.message)
       }
     }
+    if (!lista) return NextResponse.json({ error: 'La IA no respondió: ' + ultimoError }, { status: 502 })
 
-    if (tandasFallidas === tandas.length) {
-      return NextResponse.json({ error: 'La IA no pudo responder en ninguna tanda: ' + ultimoError }, { status: 500 })
-    }
-
-    // Verificar que cada producto original tenga su sugerencia — si a alguno le faltó, se marca explícito
-    const idsConSugerencia = new Set(todasLasSugerencias.map((s) => s.producto_id))
-    const faltantes = productosSinCategoria.filter((p) => !idsConSugerencia.has(p.id))
-    faltantes.forEach((p) => {
-      todasLasSugerencias.push({
-        producto_id: p.id,
-        producto_nombre: p.nombre,
-        categoria_id_existente: null,
-        categoria_nueva_sugerida: null,
-        sin_sugerencia: true,
+    const resultados = []
+    for (const r of lista) {
+      const i = Number(r?.i)
+      if (!Number.isInteger(i) || i < 1 || i > productos.length) continue
+      const cat = Number.isInteger(Number(r?.c)) && r.c !== null ? cats[Number(r.c) - 1] : null
+      const nueva = typeof r?.n === 'string' ? r.n.trim() : ''
+      resultados.push({
+        id: productos[i - 1].id,
+        categoria_id_existente: cat && idsValidos.has(cat.id) ? cat.id : null,
+        categoria_nueva_sugerida: !cat && nueva ? nueva : null,
       })
-    })
-
-    return NextResponse.json({ sugerencias: todasLasSugerencias, categoriasExistentes: categoriasExistentes || [] })
+    }
+    return NextResponse.json({ resultados })
   } catch (error) {
     console.error('Error al sugerir categorías:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
